@@ -83,7 +83,7 @@ const Navbar = () => {
 
   const pageTitles = {
     '/dashboard': 'Overview',
-    '/mentor/dashboard': 'Overview',
+    '/mentor/dashboard': 'Home',
     '/profile': 'Profile',
     '/settings': 'Settings',
     '/analytics': 'Analytics',

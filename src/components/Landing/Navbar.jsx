@@ -35,15 +35,6 @@ export default function Navbar() {
     }
   };
 
-  const userName = currentUser?.displayName || currentUser?.email?.split('@')[0] || 'User';
-
-  // Single initial letter
-  const userInitial = (
-    currentUser?.displayName?.trim()?.[0] || 
-    userName?.[0] || 
-    'U'
-  ).toUpperCase();
-
   const navLinks = [
     { name: 'Home', href: '/' },
     { name: 'About', href: '/#about' },
@@ -51,6 +42,20 @@ export default function Navbar() {
     { name: 'Stories', href: '/#stories' },
     { name: 'Contact', href: '/#contact' },
   ];
+
+  const WomanProfileIcon = () => (
+    <svg
+      className="w-6 h-6 text-[#8D4624]"
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      {/* Head & Hair Silhouette */}
+      <path d="M12 3.25c-2.62 0-4.75 2.02-4.75 4.65 0 1.48-.32 2.9-.86 4.02-.22.45.11.98.61.98h1.58a4.23 4.23 0 006.84 0H17c.5 0 .83-.53.61-.98-.54-1.12-.86-2.54-.86-4.02 0-2.63-2.13-4.65-4.75-4.65z" />
+      {/* Shoulders */}
+      <path d="M5.25 19.25a6.75 6.75 0 0113.5 0 .75.75 0 01-.75.75H6a.75.75 0 01-.75-.75z" />
+    </svg>
+  );
 
   return (
     <header
@@ -92,15 +97,10 @@ export default function Navbar() {
           {!loading && (currentUser ? (
             <Link
               to="/profile"
-              className="group inline-flex items-center gap-2.5 pl-1.5 pr-4 py-1.5 text-sm font-medium text-neutral-800 bg-white border border-[#8D4624]/60 rounded-full shadow-sm hover:bg-[#8D4624] hover:text-white hover:border-white transition-all duration-200"
+              aria-label="Profile"
+              className="w-10 h-10 rounded-full bg-[#f5e9dd] border-2 border-white ring-1 ring-[#8D4624]/30 shadow-sm flex items-center justify-center hover:bg-[#ecd7c2] hover:scale-105 transition-all duration-200"
             >
-              {/* Single initial circle */}
-              <span className="w-7 h-7 rounded-full bg-[#f5e9dd] text-[#8D4624] font-bold text-xs flex items-center justify-center border border-[#8D4624]/20 group-hover:bg-white group-hover:text-[#8D4624] group-hover:border-white transition-colors duration-200 shrink-0">
-                {userInitial}
-              </span>
-              <span className="max-w-[140px] truncate text-neutral-800 group-hover:text-white transition-colors duration-200">
-                {userName}
-              </span>
+              <WomanProfileIcon />
             </Link>
           ) : (
             <>
@@ -165,14 +165,10 @@ export default function Navbar() {
                   <Link
                     to="/profile"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="group w-full inline-flex justify-center items-center gap-2.5 py-2.5 text-sm font-medium text-neutral-800 bg-white border border-[#8D4624]/60 rounded-full shadow-sm hover:bg-[#8D4624] hover:text-white hover:border-white transition-all duration-200"
+                    aria-label="Profile"
+                    className="w-11 h-11 mx-auto rounded-full bg-[#f5e9dd] border-2 border-white ring-1 ring-[#8D4624]/30 shadow-sm flex items-center justify-center hover:bg-[#ecd7c2] transition-all duration-200"
                   >
-                    <span className="w-7 h-7 rounded-full bg-[#f5e9dd] text-[#8D4624] font-bold text-xs flex items-center justify-center border border-[#8D4624]/20 group-hover:bg-white group-hover:text-[#8D4624] group-hover:border-white transition-colors duration-200 shrink-0">
-                      {userInitial}
-                    </span>
-                    <span className="truncate text-neutral-800 group-hover:text-white transition-colors duration-200">
-                      {userName}
-                    </span>
+                    <WomanProfileIcon />
                   </Link>
                 ) : (
                   <>

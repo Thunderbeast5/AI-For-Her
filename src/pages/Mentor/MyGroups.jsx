@@ -1,22 +1,50 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+// eslint-disable-next-line no-unused-vars
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../../hooks/useAuth';
-import WarliLoader from '../../components/WarliLoader';
 import { db } from '../../firebase';
-import { collection, query, where, getDocs, doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  doc,
+  updateDoc,
+  deleteDoc,
+} from 'firebase/firestore';
 import { useNavigate } from 'react-router-dom';
 import DashboardLayout from '../../components/DashboardLayout';
 import MentorSidebar from '../../components/MentorSidebar';
 import UnifiedChat from '../../components/UnifiedChat';
-
-const pinkGradient = 'bg-gradient-to-r from-pink-400 to-pink-500';
-const pinkGradientHover = 'hover:from-pink-500 hover:to-pink-600';
-const primaryButtonClass = `text-white ${pinkGradient} ${pinkGradientHover} font-semibold rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed`;
+import {
+  UserGroupIcon,
+  PlusIcon,
+  MagnifyingGlassIcon,
+  UsersIcon,
+  LanguageIcon,
+  TagIcon,
+  TrashIcon,
+  PauseIcon,
+  PlayIcon,
+  ChatBubbleLeftRightIcon
+} from '@heroicons/react/24/outline';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
 
 const toastVariants = {
-  initial: { opacity: 0, x: 100 },
-  animate: { opacity: 1, x: 0 },
-  exit: { opacity: 0, x: 100 },
+  initial: { opacity: 0, y: -20, scale: 0.95 },
+  animate: { opacity: 1, y: 0, scale: 1 },
+  exit: { opacity: 0, y: -20, scale: 0.95 },
 };
 
 export default function MyGroups() {
@@ -24,34 +52,50 @@ export default function MyGroups() {
   const navigate = useNavigate();
   const [myGroups, setMyGroups] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeChat, setActiveChat] = useState(null); // unified chat
+  const [activeChat, setActiveChat] = useState(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [togglingId, setTogglingId] = useState(null);
   const [message, setMessage] = useState('');
 
+  const sidebar = useMemo(() => <MentorSidebar />, []);
+
+  const showToast = (text, duration = 3500) => {
+    setMessage(text);
+    setTimeout(() => setMessage(''), duration);
+  };
+
   const fetchMyGroups = useCallback(async () => {
+    if (!currentUser?.uid) {
+      setLoading(false);
+      return;
+    }
     try {
-      const q = query(collection(db, 'mentorGroups'), where('mentorId', '==', currentUser.uid));
+      const q = query(
+        collection(db, 'mentorGroups'),
+        where('mentorId', '==', currentUser.uid)
+      );
       const querySnapshot = await getDocs(q);
-      const groups = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const groups = querySnapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data(),
+      }));
       setMyGroups(groups);
     } catch (error) {
       console.error('Error fetching groups:', error);
       setMyGroups([]);
-      setMessage('Failed to load groups. Please try again.');
-      setTimeout(() => setMessage(''), 4000);
+      showToast('Failed to load groups. Please try again.', 4000);
     } finally {
       setLoading(false);
     }
   }, [currentUser]);
 
   useEffect(() => {
-    if (currentUser?.uid) {
-      fetchMyGroups();
-    }
-  }, [currentUser, fetchMyGroups]);
+    fetchMyGroups();
+  }, [fetchMyGroups]);
 
   const handleOpenGroupChat = (group) => {
-    // Use unified chat just like entrepreneur free groups
     setActiveChat({
       type: 'group',
       id: group.id,
@@ -60,44 +104,61 @@ export default function MyGroups() {
     });
   };
 
-  const handleDeleteGroup = async (groupId, groupName) => {
-    if (!window.confirm(`Are you sure you want to delete "${groupName}"? This action cannot be undone.`)) {
-      return;
-    }
+  const confirmDeleteGroup = async () => {
+    if (!deleteTarget) return;
+    const groupId = deleteTarget.id;
 
     setDeletingId(groupId);
     try {
       await deleteDoc(doc(db, 'mentorGroups', groupId));
-      setMessage('Group deleted successfully (success)');
-      setTimeout(() => setMessage(''), 3000);
-      fetchMyGroups();
+      setDeleteTarget(null);
+      showToast('Group deleted successfully.');
+      await fetchMyGroups();
     } catch (error) {
       console.error('Error deleting group:', error);
-      setMessage('Failed to delete group: ' + error.message);
-      setTimeout(() => setMessage(''), 4000);
+      showToast(`Failed to delete group: ${error.message}`, 4000);
     } finally {
       setDeletingId(null);
     }
   };
 
   const handleToggleStatus = async (groupId, currentStatus) => {
+    setTogglingId(groupId);
     try {
       const newStatus = currentStatus === 'active' ? 'inactive' : 'active';
       const groupRef = doc(db, 'mentorGroups', groupId);
       await updateDoc(groupRef, { status: newStatus });
-      setMessage(`Group ${newStatus === 'active' ? 'activated' : 'deactivated'} successfully (success)`);
-      setTimeout(() => setMessage(''), 3000);
-      fetchMyGroups();
+      showToast(
+        `Group ${
+          newStatus === 'active' ? 'activated' : 'paused'
+        } successfully.`
+      );
+      await fetchMyGroups();
     } catch (error) {
       console.error('Error updating group status:', error);
-      setMessage('Failed to update group status');
-      setTimeout(() => setMessage(''), 4000);
+      showToast('Failed to update group status.', 4000);
+    } finally {
+      setTogglingId(null);
     }
   };
 
+  const filteredGroups = useMemo(() => {
+    if (!searchTerm.trim()) return myGroups;
+    const q = searchTerm.toLowerCase();
+    return myGroups.filter((group) => {
+      const name = (group.groupName || '').toLowerCase();
+      const sector = (group.sector || '').toLowerCase();
+      const desc = (group.description || '').toLowerCase();
+      const topicMatch = group.topics?.some((t) =>
+        t.toLowerCase().includes(q)
+      );
+      return name.includes(q) || sector.includes(q) || desc.includes(q) || topicMatch;
+    });
+  }, [myGroups, searchTerm]);
+
   if (activeChat) {
     return (
-      <DashboardLayout sidebar={<MentorSidebar />}>
+      <DashboardLayout sidebar={sidebar}>
         <UnifiedChat
           chatInfo={activeChat}
           currentUser={currentUser}
@@ -109,143 +170,305 @@ export default function MyGroups() {
   }
 
   return (
-    <DashboardLayout sidebar={<MentorSidebar />}>
-      <div className="p-6">
-        {/* Header Action */}
-        <div className="flex justify-end mb-6">
-          <button
-            onClick={() => navigate('/mentor/create-group')}
-            className={` text-white px-6 py-3 rounded-lg transition font-medium flex items-center space-x-2 ${primaryButtonClass}`}
-          >
-            <span>Create New Group</span>
-          </button>
-        </div>
+    <>
+      <DashboardLayout sidebar={sidebar}>
+        <div className="space-y-6 pb-20">
+          {/* Header & Primary Action */}
+          {/* <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight">
+                Community <span className="text-[#8d4624]">Groups</span>
+              </h1>
+              <p className="mt-1 text-xs sm:text-sm text-stone-500">
+                Manage open peer circles, moderate discussions, and guide founders
+              </p>
+            </div>
 
-        {/* Loading State */}
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <WarliLoader size={88} />
-          </div>
-        ) : myGroups.length === 0 ? (
-          <div className="bg-white rounded-lg shadow-md p-12 text-center">
-            <svg className="w-24 h-24 mx-auto mb-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-            </svg>
-            <h2 className="text-2xl font-semibold text-gray-700 mb-2">No Groups Yet</h2>
-            <p className="text-gray-500 mb-6">Create your first Telegram-style group to connect with entrepreneurs</p>
-            <button
+            <Button
               onClick={() => navigate('/mentor/create-group')}
-            className={` text-white px-6 py-3 rounded-lg transition font-medium flex items-center space-x-2 ${primaryButtonClass}`}
+              className="bg-[#8d4624] hover:bg-[#72371c] text-white shadow-xs rounded-xl px-5 h-11 font-medium gap-2 shrink-0 w-fit"
             >
-             
-              <span>Create Your First Group</span>
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {myGroups.map((group) => (
-              <div key={group.id} className="bg-white rounded-lg shadow-md hover:shadow-xl transition overflow-hidden">
-                {/* Group Image */}
-                {group.groupImage ? (
-                  <img 
-                    src={group.groupImage} 
-                    alt={group.groupName}
-                    className="w-full h-48 object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-48 bg-linear-to-br from-pink-400 to-purple-500 flex items-center justify-center">
-                    <span className="text-white text-6xl font-bold">
-                      {group.groupName?.charAt(0) || 'G'}
-                    </span>
-                  </div>
-                )}
+              <PlusIcon className="w-4 h-4" />
+              <span>Create New Group</span>
+            </Button>
+          </div> */}
 
-                <div className="p-6">
-                  {/* Header */}
-                  <div className="flex items-start justify-between mb-3">
-                    <h3 className="text-xl font-bold text-gray-900 flex-1">{group.groupName}</h3>
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${
-                      group.status === 'active' 
-                        ? 'bg-green-100 text-green-700' 
-                        : 'bg-gray-100 text-gray-700'
-                    }`}>
-                      {group.status}
-                    </span>
-                  </div>
+          {/* Search Bar */}
+          {!loading && myGroups.length > 0 && (
+            <div className="relative max-w-md">
+              <MagnifyingGlassIcon className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
+              <Input
+                type="text"
+                placeholder="Search groups by name, sector, or topic..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-10 h-11 rounded-xl bg-transparent border-[#8d4624]/25 focus-visible:ring-[#8d4624] focus-visible:border-[#8d4624] text-stone-900 placeholder:text-stone-400"
+              />
+            </div>
+          )}
 
-                  <p className="text-gray-600 text-sm mb-4 line-clamp-2">{group.description}</p>
-
-                  {/* Stats */}
-                  <div className="space-y-2 mb-4 text-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="text-gray-500">Participants:</span>
-                      <span className="font-semibold text-gray-800">
-                        {(group.participants?.length || 0)}/{group.maxParticipants}
-                      </span>
+          {/* Loading State */}
+          {loading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="rounded-2xl border border-[#8d4624]/20 overflow-hidden space-y-4 pb-6"
+                >
+                  <Skeleton className="w-full h-40 rounded-none bg-stone-200/70" />
+                  <div className="px-6 space-y-3">
+                    <div className="flex justify-between items-start gap-2">
+                      <Skeleton className="h-5 w-36 rounded-md bg-stone-200/70" />
+                      <Skeleton className="h-5 w-16 rounded-full bg-stone-200/60" />
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-gray-500">Sector:</span>
-                      <span className="font-medium text-gray-700">{group.sector}</span>
+                    <Skeleton className="h-10 w-full rounded-md bg-stone-200/60" />
+                    <div className="space-y-1.5 pt-2 border-t border-[#8d4624]/10">
+                      <Skeleton className="h-3 w-28 rounded-md bg-stone-200/60" />
+                      <Skeleton className="h-3 w-32 rounded-md bg-stone-200/60" />
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-gray-500">Language:</span>
-                      <span className="font-medium text-gray-700">{group.language}</span>
-                    </div>
-                  </div>
-
-                  {/* Topics */}
-                  {group.topics && group.topics.length > 0 && (
-                    <div className="mb-4">
-                      <div className="flex flex-wrap gap-1">
-                        {group.topics.slice(0, 3).map((topic, i) => (
-                          <span key={i} className="px-2 py-1 bg-pink-50 text-pink-600 text-xs rounded-full">
-                            {topic}
-                          </span>
-                        ))}
-                        {group.topics.length > 3 && (
-                          <span className="px-2 py-1 bg-gray-100 text-gray-600 text-xs rounded-full">
-                            +{group.topics.length - 3} more
-                          </span>
-                        )}
+                    <div className="pt-2 space-y-2">
+                      <Skeleton className="h-9 w-full rounded-xl bg-stone-200/70" />
+                      <div className="grid grid-cols-2 gap-2">
+                        <Skeleton className="h-9 rounded-xl bg-stone-200/60" />
+                        <Skeleton className="h-9 rounded-xl bg-stone-200/60" />
                       </div>
-                    </div>
-                  )}
-
-                  {/* Actions */}
-                  <div className="space-y-2">
-                    <button
-                      onClick={() => handleOpenGroupChat(group)}
-                      className={`w-full  text-white py-2 rounded-lg  transition font-medium flex items-center justify-center space-x-2 ${primaryButtonClass}`}
-                    >
-                      
-                      <span>Open Chat</span>
-                    </button>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        onClick={() => handleToggleStatus(group.id, group.status)}
-                        className="px-3 py-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition text-sm font-medium"
-                      >
-                        {group.status === 'active' ? 'Pause' : 'Activate'}
-                      </button>
-                      <button
-                        onClick={() => handleDeleteGroup(group.id, group.groupName)}
-                        disabled={deletingId === group.id}
-                        className="px-3 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition text-sm font-medium disabled:opacity-50"
-                      >
-                        {deletingId === group.id ? '' : 'Delete'}
-                      </button>
                     </div>
                   </div>
                 </div>
+              ))}
+            </div>
+          ) : myGroups.length === 0 ? (
+            <div className="text-center py-16 p-8 rounded-3xl border border-[#8d4624]/20">
+              <div className="w-12 h-12 rounded-2xl bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center mx-auto mb-3">
+                <UserGroupIcon className="w-6 h-6" />
               </div>
-            ))}
-          </div>
-        )}
+              <h3 className="text-base font-bold text-stone-900">
+                No Community Groups Yet
+              </h3>
+              <p className="text-xs text-stone-500 mt-1 max-w-sm mx-auto leading-relaxed">
+                Create your first open sector circle to connect with entrepreneurs and facilitate peer discussions.
+              </p>
+              <Button
+                onClick={() => navigate('/mentor/create-group')}
+                className="mt-5 bg-[#8d4624] hover:bg-[#72371c] text-white rounded-xl text-xs px-5 h-10 font-semibold gap-1.5"
+              >
+                <PlusIcon className="w-4 h-4" />
+                <span>Create Your First Group</span>
+              </Button>
+            </div>
+          ) : filteredGroups.length === 0 ? (
+            <div className="text-center py-14 p-8 rounded-3xl border border-[#8d4624]/20">
+              <MagnifyingGlassIcon className="w-10 h-10 text-[#8d4624] mx-auto mb-3 opacity-60" />
+              <h3 className="text-base font-bold text-stone-900">
+                No groups match your search
+              </h3>
+              <p className="text-xs text-stone-500 mt-1">
+                Try searching with a different group name, sector, or topic.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredGroups.map((group) => {
+                const memberCount =
+                  group.participants?.length ||
+                  group.currentParticipants?.length ||
+                  0;
+                const isActive = group.status === 'active';
+                const isToggling = togglingId === group.id;
 
-      </div>
+                return (
+                  <div
+                    key={group.id}
+                    className="rounded-2xl bg-transparent border border-[#8d4624]/20 hover:border-[#8d4624]/35 transition-all overflow-hidden flex flex-col justify-between"
+                  >
+                    <div>
+                      {/* Group Banner / Monogram */}
+                      {group.groupImage ? (
+                        <img
+                          src={group.groupImage}
+                          alt={group.groupName}
+                          className="w-full h-40 object-cover border-b border-[#8d4624]/15"
+                        />
+                      ) : (
+                        <div className="w-full h-40 bg-[#f5e9dd]/80 border-b border-[#8d4624]/15 flex items-center justify-center">
+                          <div className="w-16 h-16 rounded-2xl bg-[#8d4624] text-white flex items-center justify-center text-2xl font-extrabold shadow-xs">
+                            {group.groupName?.charAt(0)?.toUpperCase() || 'G'}
+                          </div>
+                        </div>
+                      )}
 
-      {/* Toast Notification */}
+                      <div className="p-6 pb-4 space-y-3">
+                        {/* Header */}
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-base font-bold text-stone-900 line-clamp-1">
+                            {group.groupName}
+                          </h3>
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] font-semibold capitalize shrink-0 ${
+                              isActive
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-stone-200 bg-stone-100 text-stone-600'
+                            }`}
+                          >
+                            {group.status || 'active'}
+                          </Badge>
+                        </div>
+
+                        <p className="text-xs text-stone-600 line-clamp-2 leading-relaxed">
+                          {group.description}
+                        </p>
+
+                        {/* Metadata */}
+                        <div className="space-y-1.5 pt-2 border-t border-[#8d4624]/10 text-xs text-stone-500">
+                          <div className="flex items-center justify-between">
+                            <span className="inline-flex items-center gap-1.5">
+                              <UsersIcon className="w-3.5 h-3.5 text-stone-400" />
+                              <span>Members</span>
+                            </span>
+                            <span className="font-semibold text-stone-800">
+                              {memberCount}/{group.maxParticipants}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between">
+                            <span className="inline-flex items-center gap-1.5">
+                              <TagIcon className="w-3.5 h-3.5 text-stone-400" />
+                              <span>Sector</span>
+                            </span>
+                            <span className="font-medium text-stone-700 truncate max-w-[150px]">
+                              {group.sector}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between">
+                            <span className="inline-flex items-center gap-1.5">
+                              <LanguageIcon className="w-3.5 h-3.5 text-stone-400" />
+                              <span>Language</span>
+                            </span>
+                            <span className="font-medium text-stone-700">
+                              {group.language}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Topics */}
+                        {group.topics && group.topics.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {group.topics.slice(0, 3).map((topic, i) => (
+                              <span
+                                key={i}
+                                className="px-2 py-0.5 bg-[#f5e9dd] text-[#8d4624] text-[10px] font-medium rounded-md"
+                              >
+                                {topic}
+                              </span>
+                            ))}
+                            {group.topics.length > 3 && (
+                              <span className="px-2 py-0.5 bg-stone-100 text-stone-600 text-[10px] font-medium rounded-md">
+                                +{group.topics.length - 3} more
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="px-6 pb-6 pt-3 border-t border-[#8d4624]/10 space-y-2">
+                      <Button
+                        size="sm"
+                        onClick={() => handleOpenGroupChat(group)}
+                        className="w-full bg-[#8d4624] hover:bg-[#72371c] text-white rounded-xl text-xs font-semibold h-9 gap-1.5 shadow-xs"
+                      >
+                        <ChatBubbleLeftRightIcon className="w-4 h-4" />
+                        <span>Open Chat</span>
+                      </Button>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isToggling}
+                          onClick={() =>
+                            handleToggleStatus(group.id, group.status)
+                          }
+                          className="rounded-xl border-[#8d4624]/25 text-[#8d4624] hover:bg-[#8d4624]/10 text-xs font-semibold h-9 gap-1.5"
+                        >
+                          {isActive ? (
+                            <>
+                              <PauseIcon className="w-3.5 h-3.5" />
+                              <span>Pause</span>
+                            </>
+                          ) : (
+                            <>
+                              <PlayIcon className="w-3.5 h-3.5" />
+                              <span>Activate</span>
+                            </>
+                          )}
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={deletingId === group.id}
+                          onClick={() => setDeleteTarget(group)}
+                          className="rounded-xl border-[#8d4624]/25 text-stone-600 hover:text-red-600 hover:bg-red-50 hover:border-red-200 text-xs font-semibold h-9 gap-1.5"
+                        >
+                          <TrashIcon className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </DashboardLayout>
+
+      {/* Delete Group Confirmation Dialog */}
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      >
+        <DialogContent className="max-w-md rounded-3xl bg-[#f5e9dd]/95 backdrop-blur-md border border-[#8d4624]/20 p-6">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-stone-900">
+              Delete Community Group?
+            </DialogTitle>
+            <DialogDescription className="text-xs text-stone-600 mt-1 leading-relaxed">
+              Are you sure you want to delete{' '}
+              <span className="font-semibold text-stone-900">
+                {deleteTarget?.groupName}
+              </span>
+              ? This action is permanent and will remove all group history.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-5 flex justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!!deletingId}
+              onClick={() => setDeleteTarget(null)}
+              className="rounded-xl text-xs border-[#8d4624]/30 text-[#8d4624] hover:bg-[#8d4624]/10"
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={!!deletingId}
+              onClick={confirmDeleteGroup}
+              className="rounded-xl text-xs font-semibold px-5"
+            >
+              {deletingId ? 'Deleting...' : 'Delete Group'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Floating Status Notification */}
       <AnimatePresence>
         {message && (
           <motion.div
@@ -254,19 +477,21 @@ export default function MyGroups() {
             initial="initial"
             animate="animate"
             exit="exit"
-            transition={{ duration: 0.3 }}
-            className="fixed top-6 right-6 z-60 w-full max-w-sm"
+            transition={{ duration: 0.25 }}
+            className="fixed top-6 right-6 z-50 w-full max-w-sm"
           >
-            <div className={`p-4 rounded-lg shadow-lg text-sm font-medium ${
-              message.includes('success')
-                ? 'bg-green-50 text-green-700 border border-green-200'
-                : 'bg-red-50 text-red-700 border border-red-200'
-            }`}>
+            <div
+              className={`p-4 rounded-2xl shadow-xl text-xs font-semibold backdrop-blur-md border ${
+                message.toLowerCase().includes('success')
+                  ? 'bg-[#f5e9dd]/95 text-[#8d4624] border-[#8d4624]/30'
+                  : 'bg-red-50/95 text-red-700 border-red-200'
+              }`}
+            >
               {message}
             </div>
           </motion.div>
         )}
       </AnimatePresence>
-    </DashboardLayout>
+    </>
   );
 }
