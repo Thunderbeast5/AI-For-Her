@@ -1,27 +1,52 @@
 import { useState, useEffect, useMemo } from 'react';
+// eslint-disable-next-line no-unused-vars
+import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../../hooks/useAuth';
 import { db } from '../../firebase';
-import { collection, query, getDocs, doc, updateDoc, arrayUnion, arrayRemove, getDoc } from 'firebase/firestore';
+import {
+  collection,
+  query,
+  getDocs,
+  doc,
+  updateDoc,
+  arrayUnion,
+  arrayRemove,
+  getDoc,
+} from 'firebase/firestore';
 import DashboardLayout from '../../components/DashboardLayout';
 import InvestorSidebar from '../../components/InvestorSidebar';
-import { 
+import {
   MagnifyingGlassIcon,
   FunnelIcon,
-  CurrencyRupeeIcon,
-  MapPinIcon,
-  CalendarIcon,
   UsersIcon,
-  XMarkIcon,
   CheckCircleIcon,
   BookmarkIcon,
-  EyeIcon
+  EyeIcon,
+  BuildingOfficeIcon,
+  LightBulbIcon,
+  CurrencyRupeeIcon,
+  ChartBarIcon,
+  LinkIcon,
+  ArrowTopRightOnSquareIcon
 } from '@heroicons/react/24/outline';
 import { BookmarkIcon as BookmarkSolidIcon } from '@heroicons/react/24/solid';
-import WarliLoader from '../../components/WarliLoader';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Progress } from '@/components/ui/progress';
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
-const pinkGradient = 'bg-gradient-to-r from-pink-400 to-pink-500';
-const pinkGradientHover = 'hover:from-pink-500 hover:to-pink-600';
-const primaryButtonClass = `text-white ${pinkGradient} ${pinkGradientHover} font-semibold rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed`;
+const toastVariants = {
+  initial: { opacity: 0, y: -20, scale: 0.95 },
+  animate: { opacity: 1, y: 0, scale: 1 },
+  exit: { opacity: 0, y: -20, scale: 0.95 },
+};
 
 const BrowseProjects = () => {
   const { currentUser } = useAuth();
@@ -36,6 +61,7 @@ const BrowseProjects = () => {
   const [savedProjects, setSavedProjects] = useState([]);
   const [savingProject, setSavingProject] = useState(null);
   const [viewingProject, setViewingProject] = useState(null);
+  const [message, setMessage] = useState('');
 
   const categories = [
     'all',
@@ -51,22 +77,28 @@ const BrowseProjects = () => {
     'Education & Training',
     'Technology',
     'Finance',
-    'Other'
+    'Other',
   ];
+
+  const showToast = (text, duration = 3500) => {
+    setMessage(text);
+    setTimeout(() => setMessage(''), duration);
+  };
 
   useEffect(() => {
     const fetchProjects = async () => {
       try {
         const projectsQuery = query(collection(db, 'investment-projects'));
         const projectsSnapshot = await getDocs(projectsQuery);
-        const projectsData = projectsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        const projectsData = projectsSnapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...docSnap.data(),
+        }));
 
-        // Enrich projects with startup info from 'startups' collection when needed
         const enhancedProjects = await Promise.all(
           projectsData.map(async (project) => {
             const startupRefValue = project.startupId;
 
-            // If startup info is already embedded with name/founderName, keep it
             if (
               startupRefValue &&
               typeof startupRefValue === 'object' &&
@@ -75,11 +107,13 @@ const BrowseProjects = () => {
               return project;
             }
 
-            // Determine startupId string from either a plain string or an object with _id
             const startupIdString =
               typeof startupRefValue === 'string'
                 ? startupRefValue
-                : (startupRefValue && typeof startupRefValue === 'object' && startupRefValue._id) || null;
+                : (startupRefValue &&
+                    typeof startupRefValue === 'object' &&
+                    (startupRefValue._id || startupRefValue.id)) ||
+                  null;
 
             if (startupIdString) {
               try {
@@ -91,16 +125,16 @@ const BrowseProjects = () => {
                     ...project,
                     startupId: {
                       id: startupIdString,
-                      name: startupData.name,
-                      founderName: startupData.founderName,
-                      industry: startupData.industry,
-                      stage: startupData.stage,
-                      email: startupData.email,
+                      ...startupData,
                     },
                   };
                 }
               } catch (err) {
-                console.error('Error fetching startup for project', project.id, err);
+                console.error(
+                  'Error fetching startup for project',
+                  project.id,
+                  err
+                );
               }
             }
 
@@ -118,10 +152,7 @@ const BrowseProjects = () => {
 
     fetchProjects();
 
-    const handleFocus = () => {
-      fetchProjects();
-    };
-
+    const handleFocus = () => fetchProjects();
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
   }, []);
@@ -143,32 +174,59 @@ const BrowseProjects = () => {
     fetchSavedProjects();
   }, [currentUser]);
 
-  const filteredProjects = projects.filter(project => {
-    const matchesSearch = project.projectName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         project.projectDescription?.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory = selectedCategory === 'all' || project.startupId?.industry === selectedCategory;
-    const isActive = project.status === 'active' || project.status === 'funded';
-    return matchesSearch && matchesCategory && isActive;
-  });
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.toLowerCase();
+    return projects.filter((project) => {
+      const name = (
+        project.projectName ||
+        project.startupId?.name ||
+        ''
+      ).toLowerCase();
+      const desc = (project.projectDescription || '').toLowerCase();
+      const founder = (project.startupId?.founderName || '').toLowerCase();
+      const matchesSearch =
+        !q || name.includes(q) || desc.includes(q) || founder.includes(q);
+      const matchesCategory =
+        selectedCategory === 'all' ||
+        project.startupId?.industry === selectedCategory;
+      const isActive =
+        project.status === 'active' || project.status === 'funded';
+      return matchesSearch && matchesCategory && isActive;
+    });
+  }, [projects, searchQuery, selectedCategory]);
 
   const handleInvest = async () => {
     if (!investmentAmount || !selectedProject) return;
 
     const amount = parseFloat(investmentAmount);
+    if (Number.isNaN(amount) || amount <= 0) {
+      showToast('Please enter a valid investment amount.');
+      return;
+    }
 
     if (amount < selectedProject.minimumInvestment) {
-      alert(`Minimum investment is ₹${selectedProject.minimumInvestment.toLocaleString()}`);
+      showToast(
+        `Minimum investment is ₹${selectedProject.minimumInvestment.toLocaleString('en-IN')}.`
+      );
       return;
     }
 
-    if (selectedProject.maximumInvestment && amount > selectedProject.maximumInvestment) {
-      alert(`Maximum investment is ₹${selectedProject.maximumInvestment.toLocaleString()}`);
+    if (
+      selectedProject.maximumInvestment &&
+      amount > selectedProject.maximumInvestment
+    ) {
+      showToast(
+        `Maximum investment is ₹${selectedProject.maximumInvestment.toLocaleString('en-IN')}.`
+      );
       return;
     }
 
-    const remainingFunding = selectedProject.fundingGoal - selectedProject.currentFunding;
+    const remainingFunding =
+      selectedProject.fundingGoal - (selectedProject.currentFunding || 0);
     if (amount > remainingFunding) {
-      alert(`Only ₹${remainingFunding.toLocaleString()} remaining. Please invest up to this amount.`);
+      showToast(
+        `Only ₹${remainingFunding.toLocaleString('en-IN')} remaining in this round.`
+      );
       return;
     }
 
@@ -176,29 +234,29 @@ const BrowseProjects = () => {
 
     try {
       const projectRef = doc(db, 'investment-projects', selectedProject.id);
-      const newFunding = selectedProject.currentFunding + amount;
-      const newFundingPercentage = (newFunding / selectedProject.fundingGoal) * 100;
+      const newFunding = (selectedProject.currentFunding || 0) + amount;
+      const newFundingPercentage =
+        (newFunding / selectedProject.fundingGoal) * 100;
 
-      // Calculate the investor's equity share for this amount
       const equityPercentage =
         selectedProject.fundingGoal > 0 && selectedProject.equityOffered
-          ? (amount / selectedProject.fundingGoal) * selectedProject.equityOffered
+          ? (amount / selectedProject.fundingGoal) *
+            selectedProject.equityOffered
           : 0;
 
       const newInvestorEntry = {
         investorId: currentUser.uid,
         investorName: currentUser.displayName || currentUser.email,
-        amount: amount,
+        amount,
         equityPercentage,
         date: new Date(),
       };
 
-      // Compute unique investor count so the same investor is only counted once per startup
       const existingInvestors = Array.isArray(selectedProject.investors)
         ? selectedProject.investors
         : [];
       const uniqueInvestorIds = new Set([
-        ...existingInvestors.map(inv => inv.investorId),
+        ...existingInvestors.map((inv) => inv.investorId),
         currentUser.uid,
       ]);
       const newTotalInvestors = uniqueInvestorIds.size;
@@ -212,8 +270,8 @@ const BrowseProjects = () => {
 
       setInvestmentSuccess(true);
 
-      setProjects(prevProjects =>
-        prevProjects.map(p =>
+      setProjects((prevProjects) =>
+        prevProjects.map((p) =>
           p.id === selectedProject.id
             ? {
                 ...p,
@@ -226,7 +284,7 @@ const BrowseProjects = () => {
         )
       );
 
-      setSelectedProject(prev =>
+      setSelectedProject((prev) =>
         prev
           ? {
               ...prev,
@@ -245,15 +303,15 @@ const BrowseProjects = () => {
       }, 2000);
     } catch (error) {
       console.error('Error investing:', error);
-      alert('Failed to process investment');
+      showToast('Failed to process investment. Please try again.');
     } finally {
       setInvesting(false);
     }
   };
 
   const handleSaveProject = async (projectId, e) => {
-    e.stopPropagation();
-    if (!currentUser?.uid) return;
+    if (e) e.stopPropagation();
+    if (!currentUser?.uid || !projectId) return;
     setSavingProject(projectId);
 
     try {
@@ -262,18 +320,20 @@ const BrowseProjects = () => {
 
       if (isSaved) {
         await updateDoc(userRef, {
-          savedProjects: arrayRemove(projectId)
+          savedProjects: arrayRemove(projectId),
         });
-        setSavedProjects(prev => prev.filter(id => id !== projectId));
+        setSavedProjects((prev) => prev.filter((id) => id !== projectId));
+        showToast('Removed from saved projects.');
       } else {
         await updateDoc(userRef, {
-          savedProjects: arrayUnion(projectId)
+          savedProjects: arrayUnion(projectId),
         });
-        setSavedProjects(prev => [...prev, projectId]);
+        setSavedProjects((prev) => [...prev, projectId]);
+        showToast('Project saved successfully.');
       }
     } catch (error) {
       console.error('Error saving project:', error);
-      alert('Failed to save project');
+      showToast('Failed to update saved status.');
     } finally {
       setSavingProject(null);
     }
@@ -281,616 +341,646 @@ const BrowseProjects = () => {
 
   const sidebar = useMemo(() => <InvestorSidebar />, []);
 
-  if (loading) {
-    return (
-      <DashboardLayout sidebar={sidebar}>
-        <div className="flex items-center justify-center min-h-[400px]">
-          <div className="text-center">
-            <WarliLoader size={88} />
-            <p className="mt-4 text-gray-600">Loading investment opportunities...</p>
-          </div>
-        </div>
-      </DashboardLayout>
-    );
-  }
+  const inputClass =
+    'h-11 rounded-xl bg-transparent border-[#8d4624]/25 focus-visible:ring-[#8d4624] focus-visible:border-[#8d4624] text-stone-900 placeholder:text-stone-400';
 
   return (
-    <DashboardLayout sidebar={sidebar}>
-      {/* Search and Filter */}
-      <div className="bg-white rounded-2xl p-6 shadow-sm mb-8">
-        <div className="relative mb-4">
-          <MagnifyingGlassIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search for projects, founders, or ideas..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-400"
-          />
-        </div>
-
-        <div className="mb-4">
-          <div className="flex items-center gap-2 mb-3">
-            <FunnelIcon className="w-5 h-5 text-gray-400 shrink-0" />
-            <span className="text-sm font-medium text-gray-700">Filter by Industry</span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {categories.map((category) => (
-              <button
-                key={category}
-                onClick={() => setSelectedCategory(category)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
-                  selectedCategory === category
-                    ? 'bg-pink-400 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                {category === 'all' ? 'All Industries' : category}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Projects Grid */}
-      <div>
-        <h3 className="text-lg font-semibold text-gray-900 mb-4">
-          {filteredProjects.length} Investment {filteredProjects.length === 1 ? 'Opportunity' : 'Opportunities'}
-        </h3>
-        {filteredProjects.length === 0 ? (
-          <div className="bg-white rounded-2xl p-12 text-center shadow-sm">
-            <div className="text-gray-400 mb-4">
-              <MagnifyingGlassIcon className="w-16 h-16 mx-auto" />
-            </div>
-            <h3 className="text-xl font-semibold text-gray-900 mb-2">No projects found</h3>
-            <p className="text-gray-600">
-              {projects.length === 0 
-                ? "No projects are currently seeking investment."
-                : "Try adjusting your search or filter criteria"}
+    <>
+      <DashboardLayout sidebar={sidebar}>
+        <div className="space-y-6 pb-20">
+          {/* Header */}
+          {/* <div className="pt-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight">
+              Investment <span className="text-[#8d4624]">Opportunities</span>
+            </h1>
+            <p className="mt-1 text-xs sm:text-sm text-stone-500">
+              Discover vetted women-led ventures, review equity terms, and deploy capital
             </p>
+          </div> */}
+
+          {/* Search & Industry Filter */}
+          <div className="space-y-4">
+            <div className="relative">
+              <MagnifyingGlassIcon className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
+              <Input
+                type="text"
+                placeholder="Search by venture name, founder, or thesis..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className={`${inputClass} pl-10`}
+              />
+            </div>
+
+            <div className="p-3 rounded-2xl bg-transparent border border-[#8d4624]/20 space-y-2.5">
+              <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                <FunnelIcon className="w-3.5 h-3.5 text-[#8d4624]" />
+                <span>Industry Sector</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {categories.map((category) => {
+                  const isActive = selectedCategory === category;
+                  return (
+                    <button
+                      key={category}
+                      type="button"
+                      onClick={() => setSelectedCategory(category)}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                        isActive
+                          ? 'bg-[#8d4624] text-white shadow-xs'
+                          : 'text-stone-600 hover:text-[#8d4624] hover:bg-[#8d4624]/10'
+                      }`}
+                    >
+                      {category === 'all' ? 'All Industries' : category}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-        ) : (
-          <div className="grid md:grid-cols-2 gap-6">
-            {filteredProjects.map((project) => {
-              const remainingFunding = project.fundingGoal - project.currentFunding;
-              const remainingDays = Math.ceil((new Date(project.fundingDeadline) - new Date()) / (1000 * 60 * 60 * 24));
-              
-              return (
+
+          {/* Results Count */}
+          {!loading && (
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+                {filteredProjects.length}{' '}
+                {filteredProjects.length === 1
+                  ? 'Opportunity Available'
+                  : 'Opportunities Available'}
+              </p>
+            </div>
+          )}
+
+          {/* Projects Grid / Loading / Empty State */}
+          {loading ? (
+            <div className="grid md:grid-cols-2 gap-6">
+              {[1, 2, 3, 4].map((i) => (
                 <div
-                  key={project.id}
-                  className="bg-white rounded-2xl p-6 shadow-sm hover:shadow-lg transition-all duration-200"
+                  key={i}
+                  className="p-6 rounded-2xl border border-[#8d4624]/20 space-y-4"
                 >
-                  <div className="flex items-start justify-between mb-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1.5 flex-1">
+                      <Skeleton className="h-5 w-44 rounded-md bg-stone-200/70" />
+                      <Skeleton className="h-3 w-28 rounded-md bg-stone-200/60" />
+                    </div>
+                    <Skeleton className="h-8 w-16 rounded-xl bg-stone-200/60" />
+                  </div>
+                  <Skeleton className="h-10 w-full rounded-md bg-stone-200/60" />
+                  <Skeleton className="h-2 w-full rounded-full bg-stone-200/60" />
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Skeleton className="h-12 rounded-xl bg-stone-200/50" />
+                    <Skeleton className="h-12 rounded-xl bg-stone-200/50" />
+                  </div>
+                  <div className="flex justify-between items-center pt-2 border-t border-[#8d4624]/10">
+                    <Skeleton className="h-5 w-24 rounded-md bg-stone-200/60" />
+                    <div className="flex gap-2">
+                      <Skeleton className="h-9 w-24 rounded-xl bg-stone-200/60" />
+                      <Skeleton className="h-9 w-24 rounded-xl bg-stone-200/70" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : filteredProjects.length === 0 ? (
+            <div className="text-center py-16 p-8 rounded-3xl border border-[#8d4624]/20">
+              <div className="w-12 h-12 rounded-2xl bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center mx-auto mb-3">
+                <MagnifyingGlassIcon className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-bold text-stone-900">
+                No Investment Opportunities Found
+              </h3>
+              <p className="text-xs text-stone-500 mt-1 max-w-sm mx-auto leading-relaxed">
+                {projects.length === 0
+                  ? 'No ventures are currently raising capital on the platform.'
+                  : 'Try searching with broader terms or clearing your active industry filter.'}
+              </p>
+            </div>
+          ) : (
+            <div className="grid md:grid-cols-2 gap-6">
+              {filteredProjects.map((project) => {
+                const remainingFunding =
+                  (project.fundingGoal || 0) - (project.currentFunding || 0);
+                const remainingDays = project.fundingDeadline
+                  ? Math.ceil(
+                      (new Date(project.fundingDeadline) - new Date()) /
+                        (1000 * 60 * 60 * 24)
+                    )
+                  : 0;
+                const pct = Math.round(project.fundingPercentage || 0);
+                const isSaved = savedProjects.includes(project.id);
+
+                const projectTitle =
+                  project.projectName ||
+                  project.startupId?.name ||
+                  project.name ||
+                  'Untitled Venture';
+
+                const founderDisplay =
+                  project.startupId?.founderName ||
+                  project.startupId?.name ||
+                  `${project.startupId?.firstName || ''} ${
+                    project.startupId?.lastName || ''
+                  }`.trim() ||
+                  project.startupId?.ownerName ||
+                  project.startupId?.email ||
+                  'Entrepreneur';
+
+                return (
+                  <div
+                    key={project.id}
+                    className="p-6 rounded-2xl bg-transparent border border-[#8d4624]/20 hover:border-[#8d4624]/40 transition-all flex flex-col justify-between space-y-5"
+                  >
+                    <div className="space-y-4">
+                      {/* Card Header */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-lg font-bold text-stone-900 truncate">
+                            {projectTitle}
+                          </h3>
+                          <p className="text-xs text-[#8d4624] font-medium truncate mt-0.5">
+                            by {founderDisplay}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Badge className="bg-[#f5e9dd] text-[#8d4624] border border-[#8d4624]/20 text-[11px] font-semibold gap-1">
+                            <UsersIcon className="w-3.5 h-3.5" />
+                            <span>{project.totalInvestors || 0}</span>
+                          </Badge>
+
+                          <button
+                            type="button"
+                            onClick={(e) => handleSaveProject(project.id, e)}
+                            disabled={savingProject === project.id}
+                            className="p-2 rounded-xl border border-[#8d4624]/20 hover:bg-[#f5e9dd]/60 transition-colors"
+                            title={isSaved ? 'Remove bookmark' : 'Save project'}
+                          >
+                            {isSaved ? (
+                              <BookmarkSolidIcon className="w-4 h-4 text-[#8d4624]" />
+                            ) : (
+                              <BookmarkIcon className="w-4 h-4 text-stone-500 hover:text-[#8d4624]" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Description */}
+                      <p className="text-xs sm:text-sm text-stone-600 line-clamp-2 leading-relaxed">
+                        {project.projectDescription}
+                      </p>
+
+                      {/* Fundraising Progress */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-stone-600">
+                            Raised ({pct}%)
+                          </span>
+                          <span className="font-bold text-[#8d4624]">
+                            ₹{(project.currentFunding || 0).toLocaleString('en-IN')}{' '}
+                            <span className="text-stone-400 font-normal">
+                              / ₹{(project.fundingGoal || 0).toLocaleString('en-IN')}
+                            </span>
+                          </span>
+                        </div>
+                        <Progress
+                          value={Math.min(pct, 100)}
+                          className="h-2 bg-stone-100"
+                        />
+                        <div className="flex justify-between text-[11px] text-stone-500">
+                          <span>
+                            Remaining: ₹{Math.max(0, remainingFunding).toLocaleString('en-IN')}
+                          </span>
+                          <span>
+                            {remainingDays > 0
+                              ? `${remainingDays} days left`
+                              : 'Closing soon'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Terms Grid */}
+                      <div className="grid grid-cols-3 gap-2.5">
+                        <div className="p-2.5 rounded-xl border border-[#8d4624]/15 bg-white/40">
+                          <span className="text-[10px] font-semibold text-stone-400 uppercase block">
+                            Min. Ticket
+                          </span>
+                          <p className="text-xs font-bold text-stone-900 mt-0.5 truncate">
+                            ₹{(project.minimumInvestment || 0).toLocaleString('en-IN')}
+                          </p>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl border border-[#8d4624]/15 bg-white/40">
+                          <span className="text-[10px] font-semibold text-stone-400 uppercase block">
+                            Equity
+                          </span>
+                          <p className="text-xs font-bold text-stone-900 mt-0.5">
+                            {project.equityOffered}%
+                          </p>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl border border-[#8d4624]/15 bg-white/40">
+                          <span className="text-[10px] font-semibold text-stone-400 uppercase block">
+                            Valuation
+                          </span>
+                          <p className="text-xs font-bold text-stone-900 mt-0.5 truncate">
+                            ₹{((project.valuationAmount || 0) / 10000000).toFixed(1)} Cr
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Footer Tags & Actions */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#8d4624]/10">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          variant="outline"
+                          className="border-[#8d4624]/25 text-[#8d4624] text-[10px] font-semibold"
+                        >
+                          {project.startupId?.stage || 'Growth'}
+                        </Badge>
+                        <Badge className="bg-[#f5e9dd] text-[#8d4624] border-none text-[10px] font-semibold">
+                          {project.startupId?.industry || 'General'}
+                        </Badge>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setViewingProject(project)}
+                          className="rounded-xl border-[#8d4624]/30 text-[#8d4624] hover:bg-[#8d4624]/10 text-xs font-semibold h-9 px-3.5 gap-1.5"
+                        >
+                          <EyeIcon className="w-3.5 h-3.5" />
+                          <span>Details</span>
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setInvestmentAmount('');
+                            setInvestmentSuccess(false);
+                            setSelectedProject(project);
+                          }}
+                          className="bg-[#8d4624] hover:bg-[#72371c] text-white rounded-xl text-xs font-semibold h-9 px-4 shadow-xs"
+                        >
+                          Invest Now
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </DashboardLayout>
+
+      {/* Invest Modal */}
+      <Dialog
+        open={!!selectedProject}
+        onOpenChange={(open) => {
+          if (!open && !investing) {
+            setSelectedProject(null);
+            setInvestmentAmount('');
+            setInvestmentSuccess(false);
+          }
+        }}
+      >
+        <DialogContent className="max-w-xl rounded-3xl bg-[#f5e9dd]/95 backdrop-blur-md border border-[#8d4624]/20 p-6 sm:p-8">
+          {selectedProject &&
+            (investmentSuccess ? (
+              <div className="text-center py-8 space-y-3">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center mx-auto">
+                  <CheckCircleIcon className="w-8 h-8" />
+                </div>
+                <DialogTitle className="text-xl font-bold text-stone-900">
+                  Investment Confirmed
+                </DialogTitle>
+                <p className="text-xs text-stone-600 max-w-sm mx-auto leading-relaxed">
+                  Your capital commitment to{' '}
+                  <span className="font-semibold text-stone-900">
+                    {selectedProject.projectName}
+                  </span>{' '}
+                  has been recorded in your portfolio.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                <div className="border-b border-[#8d4624]/15 pb-3">
+                  <DialogTitle className="text-xl font-bold text-stone-900">
+                    Invest in {selectedProject.projectName}
+                  </DialogTitle>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    Review round parameters and specify your investment ticket
+                  </p>
+                </div>
+
+                {/* Round Summary */}
+                <div className="p-4 rounded-2xl bg-white/60 border border-[#8d4624]/15 space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                     <div>
-                      <h4 className="font-semibold text-gray-900 text-lg">
-                        {project.projectName
-                          || project.startupId?.name
-                          || project.name
-                          || project.startupId?.tagline
-                          || 'Untitled Project'}
-                      </h4>
-                      <p className="text-sm text-gray-600">
-                        by {
-                          project.startupId?.founderName
-                          || project.startupId?.name
-                          || `${project.startupId?.firstName || ''} ${project.startupId?.lastName || ''}`.trim()
-                          || project.startupId?.ownerName
-                          || project.startupId?.email
-                          || 'Entrepreneur'
-                        }
+                      <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                        Funding Goal
+                      </span>
+                      <p className="font-bold text-stone-900 mt-0.5">
+                        ₹{(selectedProject.fundingGoal || 0).toLocaleString('en-IN')}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={(e) => handleSaveProject(project.id, e)}
-                        disabled={savingProject === project.id}
-                        className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-                        title={savedProjects.includes(project.id) ? 'Unsave project' : 'Save project'}
-                      >
-                        {savedProjects.includes(project.id) ? (
-                          <BookmarkSolidIcon className="w-6 h-6 text-pink-500" />
-                        ) : (
-                          <BookmarkIcon className="w-6 h-6 text-gray-400 hover:text-pink-500" />
-                        )}
-                      </button>
-                      <div className="flex items-center space-x-1 bg-green-100 px-2 py-1 rounded-full">
-                        <UsersIcon className="w-4 h-4 text-green-600" />
-                        <span className="text-xs font-medium text-green-600">{project.totalInvestors || 0}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="text-sm text-gray-600 mb-4 line-clamp-2">{project.projectDescription}</p>
-
-                  <div className="space-y-2 mb-4">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-gray-600">Funding Goal</span>
-                      <span className="font-semibold text-gray-900">₹{project.fundingGoal?.toLocaleString()}</span>
-                    </div>
-                    <div className="w-full bg-gray-200 rounded-full h-2.5">
-                      <div 
-                        className="bg-linear-to-r from-pink-500 to-purple-500 h-2.5 rounded-full transition-all duration-500"
-                        style={{ width: `${Math.max(Math.min(project.fundingPercentage || 0, 100), project.currentFunding > 0 ? 2 : 0)}%` }}
-                      ></div>
-                    </div>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-gray-600">Raised ({Math.round(project.fundingPercentage || 0)}%)</span>
-                      <span className="font-semibold text-green-600">₹{project.currentFunding?.toLocaleString()}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-gray-600">Remaining</span>
-                      <span className="font-semibold text-gray-900">₹{remainingFunding?.toLocaleString()}</span>
-                    </div>
-                  </div>
-
-                  <div className="bg-gray-50 rounded-lg p-3 mb-4">
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div>
-                        <span className="text-gray-500">Min. Investment</span>
-                        <p className="font-semibold text-gray-900">₹{project.minimumInvestment?.toLocaleString()}</p>
-                      </div>
-                      <div>
-                        <span className="text-gray-500">Equity Offered</span>
-                        <p className="font-semibold text-gray-900">{project.equityOffered}%</p>
-                      </div>
-                      <div>
-                        <span className="text-gray-500">Valuation</span>
-                        <p className="font-semibold text-gray-900">₹{(project.valuationAmount / 10000000).toFixed(1)}Cr</p>
-                      </div>
-                      <div>
-                        <span className="text-gray-500">Days Left</span>
-                        <p className="font-semibold text-gray-900">{remainingDays > 0 ? remainingDays : 0}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-4 border-t border-gray-100">
-                    <div className="flex items-center space-x-2 text-xs text-gray-500">
-                      <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded-full font-medium">
-                        {project.startupId?.stage || 'Growth'}
-                      </span>
-                      <span className="px-2 py-1 bg-green-100 text-green-700 rounded-full font-medium">
-                        {project.startupId?.industry || 'Tech'}
-                      </span>
-                    </div>
-                    <div className="flex gap-2">
-                      <button 
-                        onClick={() => setViewingProject(project)}
-                    className={`px-4 py-2  text-white text-sm font-medium rounded-lg hover:shadow-md transition-all ${primaryButtonClass}`}
-                      >
-                        {/* <EyeIcon className="w-4 h-4" /> */}
-                        View Details
-                      </button>
-                      <button 
-                        onClick={() => setSelectedProject(project)}
-                        className="px-4 py-2 bg-linear-to-r from-primary to-accent text-gray-800 text-sm font-medium rounded-lg hover:shadow-md transition-all"
-                      >
-                        Invest Now
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Investment Modal */}
-      {selectedProject && (
-        <div
-          className="fixed inset-0 backdrop-blur-md bg-opacity-50 flex items-center justify-center z-50 p-4"
-          onClick={() => !investing && setSelectedProject(null)}
-        >
-          <div
-            className="bg-white rounded-2xl p-8 max-w-2xl w-full max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-              {investmentSuccess ? (
-                <div className="text-center py-8">
-                  <CheckCircleIcon className="w-20 h-20 text-green-500 mx-auto mb-4" />
-                  <h2 className="text-2xl font-bold text-gray-900 mb-2">Investment Successful!</h2>
-                  <p className="text-gray-600">Your investment has been processed successfully.</p>
-                </div>
-              ) : (
-                <>
-                  <div className="flex items-center justify-between mb-6">
-                    <h2 className="text-2xl font-bold text-gray-900">Invest in {selectedProject.projectName}</h2>
-                    <button
-                      onClick={() => setSelectedProject(null)}
-                      className="text-gray-400 hover:text-gray-600"
-                      disabled={investing}
-                    >
-                      <XMarkIcon className="w-6 h-6" />
-                    </button>
-                  </div>
-
-                  <div className="space-y-4 mb-6">
-                    <div className="bg-gray-50 rounded-lg p-4">
-                      <h3 className="font-semibold text-gray-900 mb-2">Project Details</h3>
-                      <p className="text-sm text-gray-600 mb-3">{selectedProject.projectDescription}</p>
-                      
-                      <div className="grid grid-cols-2 gap-3 text-sm">
-                        <div>
-                          <span className="text-gray-500">Funding Goal</span>
-                          <p className="font-semibold text-gray-900">₹{selectedProject.fundingGoal?.toLocaleString()}</p>
-                        </div>
-                        <div>
-                          <span className="text-gray-500">Already Raised</span>
-                          <p className="font-semibold text-green-600">₹{selectedProject.currentFunding?.toLocaleString()}</p>
-                        </div>
-                        <div>
-                          <span className="text-gray-500">Remaining</span>
-                          <p className="font-semibold text-gray-900">₹{(selectedProject.fundingGoal - selectedProject.currentFunding)?.toLocaleString()}</p>
-                        </div>
-                        <div>
-                          <span className="text-gray-500">Progress</span>
-                          <p className="font-semibold text-gray-900">{Math.round(selectedProject.fundingPercentage || 0)}%</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="bg-blue-50 rounded-lg p-4">
-                      <h3 className="font-semibold text-gray-900 mb-2">Investment Terms</h3>
-                      <div className="grid grid-cols-2 gap-3 text-sm">
-                        <div>
-                          <span className="text-gray-500">Minimum Investment</span>
-                          <p className="font-semibold text-gray-900">₹{selectedProject.minimumInvestment?.toLocaleString()}</p>
-                        </div>
-                        {selectedProject.maximumInvestment && (
-                          <div>
-                            <span className="text-gray-500">Maximum Investment</span>
-                            <p className="font-semibold text-gray-900">₹{selectedProject.maximumInvestment?.toLocaleString()}</p>
-                          </div>
-                        )}
-                        <div>
-                          <span className="text-gray-500">Total Equity Offered</span>
-                          <p className="font-semibold text-gray-900">{selectedProject.equityOffered}%</p>
-                        </div>
-                        <div>
-                          <span className="text-gray-500">Company Valuation</span>
-                          <p className="font-semibold text-gray-900">₹{(selectedProject.valuationAmount / 10000000).toFixed(2)} Cr</p>
-                        </div>
-                      </div>
-                    </div>
-
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Investment Amount (₹) *
-                      </label>
-                      <input
-                        type="number"
-                        value={investmentAmount}
-                        onChange={(e) => setInvestmentAmount(e.target.value)}
-                        placeholder={`Min: ₹${selectedProject.minimumInvestment?.toLocaleString()}`}
-                        className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-400"
-                        disabled={investing}
-                      />
-                      {investmentAmount && (
-                        <p className="text-sm text-gray-600 mt-2">
-                          You will receive approximately {((parseFloat(investmentAmount) / selectedProject.fundingGoal) * selectedProject.equityOffered).toFixed(4)}% equity
-                        </p>
-                      )}
+                      <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                        Raised
+                      </span>
+                      <p className="font-bold text-emerald-700 mt-0.5">
+                        ₹{(selectedProject.currentFunding || 0).toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                        Remaining
+                      </span>
+                      <p className="font-bold text-[#8d4624] mt-0.5">
+                        ₹
+                        {Math.max(
+                          0,
+                          (selectedProject.fundingGoal || 0) -
+                            (selectedProject.currentFunding || 0)
+                        ).toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                        Valuation
+                      </span>
+                      <p className="font-bold text-stone-900 mt-0.5">
+                        ₹
+                        {(
+                          (selectedProject.valuationAmount || 0) / 10000000
+                        ).toFixed(2)}{' '}
+                        Cr
+                      </p>
                     </div>
                   </div>
 
-                  <div className="flex space-x-4">
-                    <button
-                      onClick={() => setSelectedProject(null)}
-                      disabled={investing}
-                      className="flex-1 px-6 py-3 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50 transition-colors disabled:opacity-50"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={handleInvest}
-                      disabled={investing || !investmentAmount}
-                      className="flex-1 px-6 py-3 bg-pink-400 text-gray-800 rounded-lg font-medium hover:shadow-lg transition-all disabled:opacity-50"
-                    >
-                      {investing ? 'Processing...' : 'Confirm Investment'}
-                    </button>
-                  </div>
-                </>
-              )}
-          </div>
-        </div>
-      )}
-      
-      {/* Detailed Project View Modal */}
-      {viewingProject && (
-        <div
-          className="fixed inset-0 backdrop-blur-sm bg-opacity-50 flex items-center justify-center z-50 p-4 overflow-y-auto border-pink-50"
-          onClick={() => setViewingProject(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto my-8"
-          >
-              {/* Header */}
-              <div className="sticky top-0 bg-pink-400 text-white p-6 rounded-t-2xl flex justify-between items-center z-10">
-                <div>
-                  <h2 className="text-2xl font-bold mb-1">{viewingProject.projectName}</h2>
-                  <div className="flex items-center gap-2">
-                    <span className="px-3 py-1 bg-white text-pink-600 text-sm font-semibold rounded-full">
-                      {viewingProject.startupId?.industry}
-                    </span>
-                    <span className="px-3 py-1 bg-white text-purple-600 text-sm font-semibold rounded-full">
-                      {viewingProject.startupId?.stage}
-                    </span>
+                  <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-[#8d4624]/10 text-xs">
+                    <div>
+                      <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                        Min. Investment
+                      </span>
+                      <p className="font-semibold text-stone-900 mt-0.5">
+                        ₹
+                        {(
+                          selectedProject.minimumInvestment || 0
+                        ).toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                        Total Equity Pool
+                      </span>
+                      <p className="font-semibold text-stone-900 mt-0.5">
+                        {selectedProject.equityOffered}%
+                      </p>
+                    </div>
                   </div>
                 </div>
-                <button
-                  onClick={() => setViewingProject(null)}
-                  className="p-2 hover:bg-white hover:bg-opacity-20 rounded-lg transition-all"
-                >
-                  <XMarkIcon className="w-6 h-6" />
-                </button>
+
+                {/* Amount Input */}
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold text-stone-600">
+                    Investment Amount (₹ INR) *
+                  </Label>
+                  <Input
+                    type="number"
+                    value={investmentAmount}
+                    onChange={(e) => setInvestmentAmount(e.target.value)}
+                    placeholder={`Minimum ₹${(
+                      selectedProject.minimumInvestment || 0
+                    ).toLocaleString('en-IN')}`}
+                    className={`${inputClass} bg-white/60`}
+                    disabled={investing}
+                  />
+                  {investmentAmount && parseFloat(investmentAmount) > 0 && (
+                    <p className="text-xs text-[#8d4624] font-semibold">
+                      Estimated equity allocation:{' '}
+                      {(
+                        (parseFloat(investmentAmount) /
+                          selectedProject.fundingGoal) *
+                        selectedProject.equityOffered
+                      ).toFixed(4)}
+                      %
+                    </p>
+                  )}
+                </div>
+
+                {/* Modal Actions */}
+                <div className="flex justify-end gap-2.5 pt-3 border-t border-[#8d4624]/15">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={investing}
+                    onClick={() => setSelectedProject(null)}
+                    className="rounded-xl text-xs border-[#8d4624]/30 text-[#8d4624] hover:bg-[#8d4624]/10 px-5 h-10"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={investing || !investmentAmount}
+                    onClick={handleInvest}
+                    className="bg-[#8d4624] hover:bg-[#72371c] text-white rounded-xl text-xs font-semibold px-6 h-10 shadow-xs"
+                  >
+                    {investing ? 'Processing...' : 'Confirm Investment'}
+                  </Button>
+                </div>
+              </div>
+            ))}
+        </DialogContent>
+      </Dialog>
+
+      {/* Detailed Project Dossier Modal */}
+      <Dialog
+        open={!!viewingProject}
+        onOpenChange={(open) => !open && setViewingProject(null)}
+      >
+        <DialogContent className="max-w-3xl max-h-[90vh] p-0 flex flex-col rounded-3xl border border-[#8d4624]/20 bg-[#f5e9dd]/95 backdrop-blur-md shadow-2xl overflow-hidden">
+          {viewingProject && (
+            <>
+              {/* Solid Terracotta Header */}
+              <div className="bg-[#8d4624] text-white p-6 shrink-0 flex items-center justify-between gap-4">
+                <div>
+                  <DialogTitle className="text-xl font-bold text-white">
+                    {viewingProject.projectName}
+                  </DialogTitle>
+                  <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                    {viewingProject.startupId?.industry && (
+                      <Badge className="bg-white/20 text-white hover:bg-white/30 border-none text-[11px]">
+                        {viewingProject.startupId.industry}
+                      </Badge>
+                    )}
+                    {viewingProject.startupId?.stage && (
+                      <Badge className="bg-white/20 text-white hover:bg-white/30 border-none text-[11px]">
+                        {viewingProject.startupId.stage}
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <span className="text-[10px] text-white/70 uppercase block">
+                    Equity Offered
+                  </span>
+                  <span className="text-lg font-bold text-white">
+                    {viewingProject.equityOffered}%
+                  </span>
+                </div>
               </div>
 
-              <div className="p-6 space-y-6">
-                {/* Investment Overview */}
+              {/* Scrollable Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
+                {/* Round Metrics */}
                 <div>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                    <div className="w-1 h-6 bg-pink-500 rounded"></div>
-                    Investment Overview
-                  </h3>
-                  <div className="bg-gray-50 rounded-lg p-4 space-y-3">
-                    <div className="grid md:grid-cols-3 gap-4">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#8d4624] mb-2 flex items-center gap-1.5">
+                    <CurrencyRupeeIcon className="w-4 h-4" /> Round Overview
+                  </h4>
+                  <div className="p-4 rounded-2xl bg-white/60 border border-[#8d4624]/15 space-y-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       <div>
-                        <label className="text-sm font-medium text-gray-600">Funding Goal</label>
-                        <p className="text-xl font-bold text-gray-900">₹{viewingProject.fundingGoal?.toLocaleString()}</p>
+                        <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                          Funding Goal
+                        </span>
+                        <p className="text-sm font-bold text-stone-900 mt-0.5">
+                          ₹{(viewingProject.fundingGoal || 0).toLocaleString('en-IN')}
+                        </p>
                       </div>
                       <div>
-                        <label className="text-sm font-medium text-gray-600">Current Funding</label>
-                        <p className="text-xl font-bold text-green-600">₹{viewingProject.currentFunding?.toLocaleString()}</p>
+                        <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                          Raised
+                        </span>
+                        <p className="text-sm font-bold text-emerald-700 mt-0.5">
+                          ₹{(viewingProject.currentFunding || 0).toLocaleString('en-IN')}
+                        </p>
                       </div>
                       <div>
-                        <label className="text-sm font-medium text-gray-600">Remaining</label>
-                        <p className="text-xl font-bold text-gray-900">₹{(viewingProject.fundingGoal - viewingProject.currentFunding)?.toLocaleString()}</p>
+                        <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                          Min. Ticket
+                        </span>
+                        <p className="text-sm font-bold text-stone-900 mt-0.5">
+                          ₹
+                          {(
+                            viewingProject.minimumInvestment || 0
+                          ).toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                          Valuation
+                        </span>
+                        <p className="text-sm font-bold text-[#8d4624] mt-0.5">
+                          ₹
+                          {(
+                            (viewingProject.valuationAmount || 0) / 10000000
+                          ).toFixed(1)}{' '}
+                          Cr
+                        </p>
                       </div>
                     </div>
-                    <div className="w-full bg-gray-200 rounded-full h-3">
-                      <div 
-                        className="bg-linear-to-r from-pink-500 to-purple-500 h-3 rounded-full transition-all"
-                        style={{ width: `${Math.min(viewingProject.fundingPercentage || 0, 100)}%` }}
-                      ></div>
-                    </div>
-                    <div className="grid md:grid-cols-4 gap-3">
-                      <div>
-                        <label className="text-xs text-gray-500">Min. Investment</label>
-                        <p className="font-semibold text-gray-900">₹{viewingProject.minimumInvestment?.toLocaleString()}</p>
-                      </div>
-                      <div>
-                        <label className="text-xs text-gray-500">Equity Offered</label>
-                        <p className="font-semibold text-gray-900">{viewingProject.equityOffered}%</p>
-                      </div>
-                      <div>
-                        <label className="text-xs text-gray-500">Valuation</label>
-                        <p className="font-semibold text-gray-900">₹{(viewingProject.valuationAmount / 10000000).toFixed(1)}Cr</p>
-                      </div>
-                      <div>
-                        <label className="text-xs text-gray-500">Investors</label>
-                        <p className="font-semibold text-gray-900">{viewingProject.totalInvestors || 0}</p>
-                      </div>
-                    </div>
+
+                    <Progress
+                      value={Math.min(
+                        viewingProject.fundingPercentage || 0,
+                        100
+                      )}
+                      className="h-2 bg-stone-200/70"
+                    />
                   </div>
                 </div>
 
-                {/* Basic Information */}
+                {/* Venture Summary */}
                 <div>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                    <div className="w-1 h-6 bg-pink-500 rounded"></div>
-                    Basic Information
-                  </h3>
-                  <div className="bg-gray-50 rounded-lg p-4 space-y-3">
-                    {viewingProject.startupId?.founderName && (
-                      <div>
-                        <label className="text-sm font-medium text-gray-600">Founder Name</label>
-                        <p className="text-gray-900">{viewingProject.startupId.founderName}</p>
-                      </div>
-                    )}
-                    {viewingProject.startupId?.tagline && (
-                      <div>
-                        <label className="text-sm font-medium text-gray-600">Tagline</label>
-                        <p className="text-gray-900">{viewingProject.startupId.tagline}</p>
-                      </div>
-                    )}
-                    <div>
-                      <label className="text-sm font-medium text-gray-600">Description</label>
-                      <p className="text-gray-900">{viewingProject.projectDescription}</p>
-                    </div>
-                    <div className="grid md:grid-cols-2 gap-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#8d4624] mb-2 flex items-center gap-1.5">
+                    <BuildingOfficeIcon className="w-4 h-4" /> Venture Summary
+                  </h4>
+                  <div className="p-4 rounded-2xl bg-white/60 border border-[#8d4624]/15 space-y-3">
+                    <p className="text-xs sm:text-sm text-stone-700 leading-relaxed">
+                      {viewingProject.projectDescription}
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2.5 border-t border-[#8d4624]/10 text-xs">
+                      {viewingProject.startupId?.founderName && (
+                        <div>
+                          <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                            Founder
+                          </span>
+                          <p className="font-semibold text-stone-900 mt-0.5">
+                            {viewingProject.startupId.founderName}
+                          </p>
+                        </div>
+                      )}
                       {viewingProject.startupId?.location && (
                         <div>
-                          <label className="text-sm font-medium text-gray-600">Location</label>
-                          <p className="text-gray-900">{viewingProject.startupId.location}</p>
-                        </div>
-                      )}
-                      {viewingProject.startupId?.foundedDate && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Founded Date</label>
-                          <p className="text-gray-900">
-                            {new Date(viewingProject.startupId.foundedDate).toLocaleDateString('en-IN', {
-                              day: '2-digit',
-                              month: '2-digit',
-                              year: 'numeric'
-                            })}
+                          <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                            Location
+                          </span>
+                          <p className="font-semibold text-stone-900 mt-0.5">
+                            {viewingProject.startupId.location}
                           </p>
                         </div>
                       )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Contact Information */}
-                {(viewingProject.startupId?.email || viewingProject.startupId?.phone) && (
-                  <div>
-                    <h3 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                      <div className="w-1 h-6 bg-pink-500 rounded"></div>
-                      Contact Information
-                    </h3>
-                    <div className="bg-gray-50 rounded-lg p-4 grid md:grid-cols-2 gap-3">
-                      {viewingProject.startupId?.email && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Email</label>
-                          <a href={`mailto:${viewingProject.startupId.email}`} className="text-blue-600 hover:underline">
-                            {viewingProject.startupId.email}
-                          </a>
-                        </div>
-                      )}
-                      {viewingProject.startupId?.phone && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Phone</label>
-                          <a href={`tel:${viewingProject.startupId.phone}`} className="text-blue-600 hover:underline">
-                            {viewingProject.startupId.phone}
-                          </a>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Problem & Solution */}
-                <div>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                    <div className="w-1 h-6 bg-pink-500 rounded"></div>
-                    Problem & Solution
-                  </h3>
-                  <div className="bg-gray-50 rounded-lg p-4 space-y-3">
-                    {(viewingProject.problemStatement || viewingProject.startupId?.problemStatement) && (
-                      <div>
-                        <label className="text-sm font-medium text-gray-600">Problem Statement</label>
-                        <p className="text-gray-900">{viewingProject.problemStatement || viewingProject.startupId?.problemStatement}</p>
-                      </div>
-                    )}
-                    {(viewingProject.solution || viewingProject.startupId?.solution) && (
-                      <div>
-                        <label className="text-sm font-medium text-gray-600">Solution</label>
-                        <p className="text-gray-900">{viewingProject.solution || viewingProject.startupId?.solution}</p>
-                      </div>
-                    )}
-                    {(viewingProject.targetMarket || viewingProject.startupId?.targetMarket) && (
-                      <div>
-                        <label className="text-sm font-medium text-gray-600">Target Market</label>
-                        <p className="text-gray-900">{viewingProject.targetMarket || viewingProject.startupId?.targetMarket}</p>
-                      </div>
-                    )}
-                    {(viewingProject.uniqueSellingPoint || viewingProject.startupId?.uniqueSellingPoint) && (
-                      <div>
-                        <label className="text-sm font-medium text-gray-600">Unique Selling Point</label>
-                        <p className="text-gray-900">{viewingProject.uniqueSellingPoint || viewingProject.startupId?.uniqueSellingPoint}</p>
-                      </div>
-                    )}
-                    {(viewingProject.valueProposition || viewingProject.startupId?.valueProposition) && (
-                      <div>
-                        <label className="text-sm font-medium text-gray-600">Value Proposition</label>
-                        <p className="text-gray-900">{viewingProject.valueProposition || viewingProject.startupId?.valueProposition}</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Product Information */}
-                {(viewingProject.startupId?.features || viewingProject.startupId?.technology) && (
-                  <div>
-                    <h3 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                      <div className="w-1 h-6 bg-pink-500 rounded"></div>
-                      Product Information
-                    </h3>
-                    <div className="bg-gray-50 rounded-lg p-4 space-y-3">
-                      {viewingProject.startupId?.features && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Key Features</label>
-                          <p className="text-gray-900">
-                            {Array.isArray(viewingProject.startupId.features)
-                              ? viewingProject.startupId.features.join(', ')
-                              : viewingProject.startupId.features}
-                          </p>
-                        </div>
-                      )}
-                      {viewingProject.startupId?.technology && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Technology Stack</label>
-                          <p className="text-gray-900">
-                            {Array.isArray(viewingProject.startupId.technology)
-                              ? viewingProject.startupId.technology.join(', ')
-                              : viewingProject.startupId.technology}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Financial Information */}
-                <div>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                    <div className="w-1 h-6 bg-pink-500 rounded"></div>
-                    Financial Information
-                  </h3>
-                  <div className="bg-gray-50 rounded-lg p-4 space-y-3">
-                    <div className="grid md:grid-cols-2 gap-3">
-                      {(viewingProject.currentRevenue !== undefined || viewingProject.startupId?.currentRevenue !== undefined) && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Current Revenue</label>
-                          <p className="text-gray-900">₹{(viewingProject.currentRevenue ?? viewingProject.startupId?.currentRevenue)?.toLocaleString()}</p>
-                        </div>
-                      )}
-                      {(viewingProject.projectedRevenue || viewingProject.startupId?.projectedRevenue) && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Projected Revenue</label>
-                          <p className="text-gray-900">₹{(viewingProject.projectedRevenue || viewingProject.startupId?.projectedRevenue)?.toLocaleString()}</p>
-                        </div>
-                      )}
-                      {(viewingProject.revenueModel || viewingProject.startupId?.revenueModel) && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Revenue Model</label>
-                          <p className="text-gray-900">{viewingProject.revenueModel || viewingProject.startupId?.revenueModel}</p>
-                        </div>
-                      )}
-                      {(viewingProject.businessModel || viewingProject.startupId?.businessModel) && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Business Model</label>
-                          <p className="text-gray-900">{viewingProject.businessModel || viewingProject.startupId?.businessModel}</p>
-                        </div>
-                      )}
-                    </div>
-                    {(viewingProject.investmentUse || viewingProject.startupId?.investmentUse) && (
-                      <div>
-                        <label className="text-sm font-medium text-gray-600">How Funds Will Be Used</label>
-                        <p className="text-gray-900">{viewingProject.investmentUse || viewingProject.startupId?.investmentUse}</p>
-                      </div>
-                    )}
-                    {(viewingProject.pricingStrategy || viewingProject.startupId?.pricingStrategy) && (
-                      <div>
-                        <label className="text-sm font-medium text-gray-600">Pricing Strategy</label>
-                        <p className="text-gray-900">{viewingProject.pricingStrategy || viewingProject.startupId?.pricingStrategy}</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Team Information */}
-                {(viewingProject.startupId?.teamSize || viewingProject.startupId?.keyHires) && (
-                  <div>
-                    <h3 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                      <div className="w-1 h-6 bg-pink-500 rounded"></div>
-                      Team Information
-                    </h3>
-                    <div className="bg-gray-50 rounded-lg p-4 space-y-3">
                       {viewingProject.startupId?.teamSize && (
                         <div>
-                          <label className="text-sm font-medium text-gray-600">Team Size</label>
-                          <p className="text-gray-900">{viewingProject.startupId.teamSize} members</p>
+                          <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                            Team Size
+                          </span>
+                          <p className="font-semibold text-stone-900 mt-0.5">
+                            {viewingProject.startupId.teamSize} members
+                          </p>
                         </div>
                       )}
-                      {viewingProject.startupId?.keyHires && (
+                    </div>
+                  </div>
+                </div>
+
+                {/* Problem & Solution */}
+                {(viewingProject.problemStatement ||
+                  viewingProject.startupId?.problemStatement ||
+                  viewingProject.solution ||
+                  viewingProject.startupId?.solution) && (
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#8d4624] mb-2 flex items-center gap-1.5">
+                      <LightBulbIcon className="w-4 h-4" /> Strategy &amp; Solution
+                    </h4>
+                    <div className="p-4 rounded-2xl bg-white/60 border border-[#8d4624]/15 space-y-3 text-xs">
+                      {(viewingProject.problemStatement ||
+                        viewingProject.startupId?.problemStatement) && (
                         <div>
-                          <label className="text-sm font-medium text-gray-600">Key Team Members</label>
-                          <p className="text-gray-900">
-                            {Array.isArray(viewingProject.startupId.keyHires)
-                              ? viewingProject.startupId.keyHires.join(', ')
-                              : viewingProject.startupId.keyHires}
+                          <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                            Problem Statement
+                          </span>
+                          <p className="text-stone-700 mt-0.5 leading-relaxed">
+                            {viewingProject.problemStatement ||
+                              viewingProject.startupId?.problemStatement}
+                          </p>
+                        </div>
+                      )}
+                      {(viewingProject.solution ||
+                        viewingProject.startupId?.solution) && (
+                        <div className="pt-2 border-t border-[#8d4624]/10">
+                          <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                            Solution
+                          </span>
+                          <p className="text-stone-700 mt-0.5 leading-relaxed">
+                            {viewingProject.solution ||
+                              viewingProject.startupId?.solution}
+                          </p>
+                        </div>
+                      )}
+                      {(viewingProject.targetMarket ||
+                        viewingProject.startupId?.targetMarket) && (
+                        <div className="pt-2 border-t border-[#8d4624]/10">
+                          <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                            Target Market
+                          </span>
+                          <p className="text-stone-700 mt-0.5 leading-relaxed">
+                            {viewingProject.targetMarket ||
+                              viewingProject.startupId?.targetMarket}
                           </p>
                         </div>
                       )}
@@ -898,185 +988,192 @@ const BrowseProjects = () => {
                   </div>
                 )}
 
-                {/* Market & Traction */}
+                {/* Financials & Traction */}
                 <div>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                    <div className="w-1 h-6 bg-pink-500 rounded"></div>
-                    Market & Traction
-                  </h3>
-                  <div className="bg-gray-50 rounded-lg p-4 space-y-3">
-                    <div className="grid md:grid-cols-2 gap-3">
-                      {(viewingProject.marketSize || viewingProject.startupId?.marketSize) && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Market Size</label>
-                          <p className="text-gray-900">{viewingProject.marketSize || viewingProject.startupId?.marketSize}</p>
-                        </div>
-                      )}
-                      {(viewingProject.customerBase !== undefined || viewingProject.startupId?.customerBase !== undefined) && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Customer Base</label>
-                          <p className="text-gray-900">{(viewingProject.customerBase ?? viewingProject.startupId?.customerBase)?.toLocaleString()} customers</p>
-                        </div>
-                      )}
-                      {(viewingProject.monthlyActiveUsers !== undefined || viewingProject.startupId?.monthlyActiveUsers !== undefined) && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Monthly Active Users</label>
-                          <p className="text-gray-900">{(viewingProject.monthlyActiveUsers ?? viewingProject.startupId?.monthlyActiveUsers)?.toLocaleString()}</p>
-                        </div>
-                      )}
-                    </div>
-                    {(viewingProject.competitors || viewingProject.startupId?.competitors) && (
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#8d4624] mb-2 flex items-center gap-1.5">
+                    <ChartBarIcon className="w-4 h-4" /> Financials &amp; Traction
+                  </h4>
+                  <div className="p-4 rounded-2xl bg-white/60 border border-[#8d4624]/15 space-y-3 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       <div>
-                        <label className="text-sm font-medium text-gray-600">Competitors</label>
-                        <p className="text-gray-900">
-                          {Array.isArray(viewingProject.competitors || viewingProject.startupId?.competitors)
-                            ? (viewingProject.competitors || viewingProject.startupId?.competitors).join(', ')
-                            : (viewingProject.competitors || viewingProject.startupId?.competitors)}
+                        <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                          Current Revenue
+                        </span>
+                        <p className="font-semibold text-stone-900 mt-0.5">
+                          ₹
+                          {(
+                            viewingProject.currentRevenue ??
+                            viewingProject.startupId?.currentRevenue ??
+                            0
+                          ).toLocaleString('en-IN')}
                         </p>
                       </div>
-                    )}
-                    {(viewingProject.competitiveAdvantage || viewingProject.startupId?.competitiveAdvantage) && (
-                      <div>
-                        <label className="text-sm font-medium text-gray-600">Competitive Advantage</label>
-                        <p className="text-gray-900">{viewingProject.competitiveAdvantage || viewingProject.startupId?.competitiveAdvantage}</p>
-                      </div>
-                    )}
-                    {viewingProject.startupId?.achievements && (
-                      <div>
-                        <label className="text-sm font-medium text-gray-600">Key Achievements</label>
-                        <p className="text-gray-900">
-                          {Array.isArray(viewingProject.startupId.achievements)
-                            ? viewingProject.startupId.achievements.join(', ')
-                            : viewingProject.startupId.achievements}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Links & Resources */}
-                {(viewingProject.startupId?.website || viewingProject.startupId?.pitchDeck || viewingProject.startupId?.socialMedia) && (
-                  <div>
-                    <h3 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                      <div className="w-1 h-6 bg-pink-500 rounded"></div>
-                      Links & Resources
-                    </h3>
-                    <div className="bg-gray-50 rounded-lg p-4 space-y-3">
-                      {viewingProject.startupId?.website && (
+                      {(viewingProject.projectedRevenue ||
+                        viewingProject.startupId?.projectedRevenue) && (
                         <div>
-                          <label className="text-sm font-medium text-gray-600">Website</label>
-                          <a 
-                            href={viewingProject.startupId.website} 
-                            target="_blank" 
-                            rel="noopener noreferrer"
-                            className="text-blue-600 hover:underline"
-                          >
-                            {viewingProject.startupId.website}
-                          </a>
-                        </div>
-                      )}
-                      {viewingProject.startupId?.pitchDeck && (
-                        <div>
-                          <label className="text-sm font-medium text-gray-600">Pitch Deck</label>
-                          <a 
-                            href={viewingProject.startupId.pitchDeck} 
-                            target="_blank" 
-                            rel="noopener noreferrer"
-                            className="text-blue-600 hover:underline"
-                          >
-                            View Pitch Deck
-                          </a>
-                        </div>
-                      )}
-                      {viewingProject.startupId?.socialMedia && (
-                        <div className="grid md:grid-cols-2 gap-3">
-                          {viewingProject.startupId.socialMedia.linkedIn && (
-                            <div>
-                              <label className="text-sm font-medium text-gray-600">LinkedIn</label>
-                              <a 
-                                href={viewingProject.startupId.socialMedia.linkedIn} 
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                className="text-blue-600 hover:underline"
-                              >
-                                LinkedIn Profile
-                              </a>
-                            </div>
-                          )}
-                          {viewingProject.startupId.socialMedia.twitter && (
-                            <div>
-                              <label className="text-sm font-medium text-gray-600">Twitter</label>
-                              <a 
-                                href={viewingProject.startupId.socialMedia.twitter} 
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                className="text-blue-600 hover:underline"
-                              >
-                                Twitter Profile
-                              </a>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* What We're Looking For */}
-                {viewingProject.startupId?.lookingFor && viewingProject.startupId.lookingFor.length > 0 && (
-                  <div>
-                    <h3 className="text-lg font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                      <div className="w-1 h-6 bg-pink-500 rounded"></div>
-                      What We're Looking For
-                    </h3>
-                    <div className="bg-gray-50 rounded-lg p-4">
-                      <div className="flex flex-wrap gap-2">
-                        {viewingProject.startupId.lookingFor.map((item, idx) => (
-                          <span key={idx} className="px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-sm font-medium">
-                            {item}
+                          <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                            Projected Revenue
                           </span>
-                        ))}
+                          <p className="font-semibold text-stone-900 mt-0.5">
+                            ₹
+                            {Number(
+                              viewingProject.projectedRevenue ||
+                                viewingProject.startupId?.projectedRevenue
+                            ).toLocaleString('en-IN')}
+                          </p>
+                        </div>
+                      )}
+                      {(viewingProject.revenueModel ||
+                        viewingProject.startupId?.revenueModel) && (
+                        <div>
+                          <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                            Revenue Model
+                          </span>
+                          <p className="font-semibold text-stone-900 mt-0.5">
+                            {viewingProject.revenueModel ||
+                              viewingProject.startupId?.revenueModel}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {(viewingProject.investmentUse ||
+                      viewingProject.startupId?.investmentUse) && (
+                      <div className="pt-2 border-t border-[#8d4624]/10">
+                        <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                          Use of Capital
+                        </span>
+                        <p className="text-stone-700 mt-0.5 leading-relaxed">
+                          {viewingProject.investmentUse ||
+                            viewingProject.startupId?.investmentUse}
+                        </p>
                       </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Links */}
+                {(viewingProject.startupId?.website ||
+                  viewingProject.pitchDeckUrl ||
+                  viewingProject.startupId?.pitchDeck) && (
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#8d4624] mb-2 flex items-center gap-1.5">
+                      <LinkIcon className="w-4 h-4" /> Documents &amp; Links
+                    </h4>
+                    <div className="flex flex-wrap gap-2">
+                      {viewingProject.startupId?.website && (
+                        <Button
+                          asChild
+                          variant="outline"
+                          size="sm"
+                          className="rounded-xl border-[#8d4624]/30 text-[#8d4624] hover:bg-[#8d4624]/10 text-xs gap-1.5 bg-white/50"
+                        >
+                          <a
+                            href={viewingProject.startupId.website}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <span>Website</span>
+                            <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5" />
+                          </a>
+                        </Button>
+                      )}
+                      {(viewingProject.pitchDeckUrl ||
+                        viewingProject.startupId?.pitchDeck) && (
+                        <Button
+                          asChild
+                          variant="outline"
+                          size="sm"
+                          className="rounded-xl border-[#8d4624]/30 text-[#8d4624] hover:bg-[#8d4624]/10 text-xs gap-1.5 bg-white/50"
+                        >
+                          <a
+                            href={
+                              viewingProject.pitchDeckUrl ||
+                              viewingProject.startupId?.pitchDeck
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <span>Pitch Deck</span>
+                            <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5" />
+                          </a>
+                        </Button>
+                      )}
                     </div>
                   </div>
                 )}
-
-                {/* Action Buttons */}
-                <div className="flex gap-3 pt-4">
-                  <button
-                    onClick={() => {
-                      setViewingProject(null);
-                      setSelectedProject(viewingProject);
-                    }}
-                    className={`px-4 py-2  text-white text-sm font-medium rounded-lg hover:shadow-md transition-all ${primaryButtonClass}`}
-                  >
-                    Invest in This Project
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleSaveProject(viewingProject._id, e);
-                    }}
-                    className="px-6 py-3 border-2 border-pink-500 text-pink-500 rounded-lg hover:bg-pink-50 transition-all font-medium flex items-center gap-2"
-                  >
-                    {savedProjects.includes(viewingProject._id) ? (
-                      <>
-                        <BookmarkSolidIcon className="w-5 h-5" />
-                        Saved
-                      </>
-                    ) : (
-                      <>
-                        <BookmarkIcon className="w-5 h-5" />
-                        Save Project
-                      </>
-                    )}
-                  </button>
-                </div>
               </div>
+
+              {/* Footer Actions */}
+              <div className="p-4 bg-white/70 border-t border-[#8d4624]/15 shrink-0 flex items-center justify-end gap-2.5">
+                <Button
+                  variant="outline"
+                  onClick={() => setViewingProject(null)}
+                  className="rounded-xl border-[#8d4624]/30 text-[#8d4624] hover:bg-[#8d4624]/10 text-xs px-4"
+                >
+                  Close
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={(e) => handleSaveProject(viewingProject.id, e)}
+                  className="rounded-xl border-[#8d4624]/30 text-[#8d4624] hover:bg-[#8d4624]/10 text-xs px-4 gap-1.5"
+                >
+                  {savedProjects.includes(viewingProject.id) ? (
+                    <>
+                      <BookmarkSolidIcon className="w-4 h-4" />
+                      <span>Saved</span>
+                    </>
+                  ) : (
+                    <>
+                      <BookmarkIcon className="w-4 h-4" />
+                      <span>Save Project</span>
+                    </>
+                  )}
+                </Button>
+                <Button
+                  onClick={() => {
+                    const target = viewingProject;
+                    setViewingProject(null);
+                    setInvestmentAmount('');
+                    setInvestmentSuccess(false);
+                    setSelectedProject(target);
+                  }}
+                  className="bg-[#8d4624] hover:bg-[#72371c] text-white rounded-xl text-xs font-semibold px-5"
+                >
+                  Invest in Project
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Floating Status Notification */}
+      <AnimatePresence>
+        {message && (
+          <motion.div
+            key="browse-projects-toast"
+            variants={toastVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            transition={{ duration: 0.25 }}
+            className="fixed top-6 right-6 z-50 w-full max-w-sm"
+          >
+            <div
+              className={`p-4 rounded-2xl shadow-xl text-xs font-semibold backdrop-blur-md border ${
+                message.toLowerCase().includes('success') ||
+                message.toLowerCase().includes('saved')
+                  ? 'bg-[#f5e9dd]/95 text-[#8d4624] border-[#8d4624]/30'
+                  : 'bg-red-50/95 text-red-700 border-red-200'
+              }`}
+            >
+              {message}
             </div>
-          </div>
+          </motion.div>
         )}
-          </DashboardLayout>
+      </AnimatePresence>
+    </>
   );
 };
 

@@ -1,47 +1,43 @@
-import { useState, useEffect, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import WarliLoader from '../../components/WarliLoader';
 import { db } from '../../firebase';
 import { collection, query, getDocs, doc, getDoc } from 'firebase/firestore';
-import DashboardLayout from '../../components/DashboardLayout'
-import InvestorSidebar from '../../components/InvestorSidebar'
-import { 
+import DashboardLayout from '../../components/DashboardLayout';
+import InvestorSidebar from '../../components/InvestorSidebar';
+import {
   BanknotesIcon,
   ChartBarIcon,
   BookmarkIcon,
   ArrowTrendingUpIcon,
-  CurrencyRupeeIcon,
-  CalendarIcon,
   UsersIcon,
   BuildingOfficeIcon,
-  SparklesIcon
-} from '@heroicons/react/24/outline'
-const pinkGradient = 'bg-gradient-to-r from-pink-400 to-pink-500';
-
-const pinkGradientHover = 'hover:from-pink-500 hover:to-pink-600';
-
-const primaryButtonClass = `text-white ${pinkGradient} ${pinkGradientHover} font-semibold rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed`;
+  ArrowUpRightIcon,
+  UserCircleIcon
+} from '@heroicons/react/24/outline';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Progress } from '@/components/ui/progress';
+import { Skeleton } from '@/components/ui/skeleton';
 
 const InvestorDashboard = () => {
-  const navigate = useNavigate()
-  const { currentUser } = useAuth()
-  const [loading, setLoading] = useState(true)
+  const navigate = useNavigate();
+  const { currentUser } = useAuth();
+  const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
     totalInvested: 0,
     activeInvestments: 0,
     savedProjects: 0,
     portfolioCompanies: 0,
     totalReturns: 0,
-    totalEquity: 0
-  })
-  const [recentInvestments, setRecentInvestments] = useState([])
-  const [trendingProjects, setTrendingProjects] = useState([])
+    totalEquity: 0,
+  });
+  const [recentInvestments, setRecentInvestments] = useState([]);
+  const [trendingProjects, setTrendingProjects] = useState([]);
   const [investorProfile, setInvestorProfile] = useState(null);
 
-  // Calculate profile completion percentage
   const profileCompletion = useMemo(() => {
-    if (!investorProfile) return 0
+    if (!investorProfile) return 0;
 
     const fields = [
       investorProfile.firstName,
@@ -57,14 +53,14 @@ const InvestorDashboard = () => {
       investorProfile.investmentRange?.min,
       investorProfile.investmentRange?.max,
       investorProfile.investmentStage?.length > 0,
-      investorProfile.socialMedia?.linkedIn
-    ]
+      investorProfile.socialMedia?.linkedIn,
+    ];
 
-    const filledFields = fields.filter(field => field).length
-    return Math.round((filledFields / fields.length) * 100)
-  }, [investorProfile])
+    const filledFields = fields.filter(Boolean).length;
+    return Math.round((filledFields / fields.length) * 100);
+  }, [investorProfile]);
 
-  const isProfileComplete = profileCompletion >= 100
+  const isProfileComplete = profileCompletion >= 100;
 
   useEffect(() => {
     const fetchData = async () => {
@@ -74,82 +70,98 @@ const InvestorDashboard = () => {
       }
 
       try {
-        // Fetch investor profile
         const profileRef = doc(db, 'users', currentUser.uid);
-        const profileSnap = await getDoc(profileRef);
-        if (profileSnap.exists()) {
-          setInvestorProfile(profileSnap.data());
+        const projectsQuery = query(collection(db, 'investment-projects'));
+
+        const [profileSnap, projectsSnapshot] = await Promise.all([
+          getDoc(profileRef),
+          getDocs(projectsQuery),
+        ]);
+
+        const profileData = profileSnap.exists() ? profileSnap.data() : null;
+        if (profileData) {
+          setInvestorProfile(profileData);
         }
 
-        // Fetch all investment projects
-        const projectsQuery = query(collection(db, 'investment-projects'));
-        const projectsSnapshot = await getDocs(projectsQuery);
-        const allProjects = projectsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        const allProjects = projectsSnapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...docSnap.data(),
+        }));
 
         let totalInvested = 0;
         let totalEquity = 0;
         let investmentCount = 0;
-        let portfolioCompanies = new Set();
+        const portfolioCompanies = new Set();
         let totalReturns = 0;
         const myInvestments = [];
 
-        allProjects.forEach(project => {
-          const myInvestmentsInProject = project.investors?.filter(inv => inv.investorId === currentUser.uid) || [];
-          
-          myInvestmentsInProject.forEach(investment => {
+        allProjects.forEach((project) => {
+          const myInvestmentsInProject =
+            project.investors?.filter(
+              (inv) => inv.investorId === currentUser.uid
+            ) || [];
+
+          myInvestmentsInProject.forEach((investment) => {
             const investmentAmount = Number(investment.amount) || 0;
             const equityPercent = Number(investment.equityPercentage) || 0;
-            
-            let growthRate = 0;
+
+            let growthRate = 0.05;
             if (project.fundingPercentage >= 80) {
-              growthRate = 0.15 + (Math.random() * 0.15);
+              growthRate = 0.2;
             } else if (project.fundingPercentage >= 50) {
-              growthRate = 0.08 + (Math.random() * 0.12);
-            } else {
-              growthRate = 0.03 + (Math.random() * 0.07);
+              growthRate = 0.12;
             }
-            
+
             const currentProjectValue = investmentAmount * (1 + growthRate);
             const estimatedReturn = currentProjectValue - investmentAmount;
-            
+
             totalInvested += investmentAmount;
             totalEquity += equityPercent;
             totalReturns += estimatedReturn;
             investmentCount++;
-            portfolioCompanies.add(project.startupId);
-            
+            if (project.startupId) {
+              portfolioCompanies.add(project.startupId);
+            }
+
+            const parsedDate =
+              typeof investment.date?.toDate === 'function'
+                ? investment.date.toDate()
+                : investment.date
+                ? new Date(investment.date)
+                : new Date();
+
             myInvestments.push({
               ...project,
               myAmount: investmentAmount,
               myEquity: equityPercent,
-              investmentDate: investment.date.toDate(),
+              investmentDate: parsedDate,
             });
           });
         });
 
         myInvestments.sort((a, b) => b.investmentDate - a.investmentDate);
-        // Show only the two most recent investments on the dashboard
         setRecentInvestments(myInvestments.slice(0, 2));
 
         const trending = allProjects
-          .filter(p => p.status === 'active')
-          .sort((a, b) => (b.fundingPercentage || 0) - (a.fundingPercentage || 0))
+          .filter((p) => p.status === 'active')
+          .sort(
+            (a, b) => (b.fundingPercentage || 0) - (a.fundingPercentage || 0)
+          )
           .slice(0, 4);
         setTrendingProjects(trending);
 
-        const savedProjects = investorProfile?.savedProjects || [];
+        const savedProjects = profileData?.savedProjects || [];
 
         setStats({
           totalInvested,
           activeInvestments: investmentCount,
           savedProjects: savedProjects.length,
           portfolioCompanies: portfolioCompanies.size,
-          totalReturns: totalReturns,
-          totalEquity: totalEquity,
+          totalReturns,
+          totalEquity,
         });
-
       } catch (error) {
-        console.error('Error fetching dashboard data:', error);
+        console.error('Error fetching investor dashboard data:', error);
       } finally {
         setLoading(false);
       }
@@ -160,240 +172,438 @@ const InvestorDashboard = () => {
     const handleFocus = () => fetchData();
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
-  }, [currentUser, investorProfile]);
+  }, [currentUser]);
 
-  // Memoize sidebar to prevent re-rendering on state changes
-  const sidebar = useMemo(() => <InvestorSidebar />, [])
+  const sidebar = useMemo(() => <InvestorSidebar />, []);
 
   const getDisplayName = () => {
-    if (investorProfile?.firstName) {
-      return investorProfile.firstName
-    }
-    if (currentUser?.displayName) {
-      return currentUser.displayName.split(' ')[0]
-    }
-    return currentUser?.email?.split('@')[0] || 'Investor'
-  }
+    if (investorProfile?.firstName) return investorProfile.firstName;
+    if (currentUser?.displayName) return currentUser.displayName.split(' ')[0];
+    return currentUser?.email?.split('@')[0] || 'Investor';
+  };
 
   if (loading) {
     return (
       <DashboardLayout sidebar={sidebar}>
-        <div className="flex items-center justify-center min-h-[400px]">
-          <div className="text-center">
-            <WarliLoader size={88} />
-            <p className="mt-4 text-gray-600">Loading your dashboard...</p>
+        <div className="space-y-10 pb-16">
+          {/* Welcome Header Skeleton */}
+          <div className="pt-2 space-y-2">
+            <Skeleton className="h-10 w-64 sm:w-96 rounded-xl bg-stone-200/60" />
+            <Skeleton className="h-4 w-72 sm:w-80 rounded-lg bg-stone-200/60" />
+          </div>
+
+          {/* Metrics Strip Skeleton */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <div
+                key={i}
+                className="p-5 rounded-2xl bg-white/60 border border-stone-200/60 space-y-2"
+              >
+                <Skeleton className="h-3 w-24 rounded-md bg-stone-200/60" />
+                <Skeleton className="h-8 w-20 rounded-lg bg-stone-200/70" />
+              </div>
+            ))}
+          </div>
+
+          {/* Main Grid Skeleton */}
+          <div className="grid lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 space-y-6">
+              <div className="p-6 rounded-2xl bg-white/70 border border-stone-200/80 space-y-4">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-6 w-44 rounded-lg bg-stone-200/70" />
+                  <Skeleton className="h-4 w-16 rounded-md bg-stone-200/60" />
+                </div>
+                <Skeleton className="h-16 w-full rounded-xl bg-stone-200/50" />
+                <Skeleton className="h-16 w-full rounded-xl bg-stone-200/50" />
+              </div>
+
+              <div className="p-6 rounded-2xl bg-white/70 border border-stone-200/80 space-y-4">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-6 w-48 rounded-lg bg-stone-200/70" />
+                  <Skeleton className="h-4 w-16 rounded-md bg-stone-200/60" />
+                </div>
+                <div className="grid md:grid-cols-2 gap-4">
+                  <Skeleton className="h-32 rounded-xl bg-stone-200/50" />
+                  <Skeleton className="h-32 rounded-xl bg-stone-200/50" />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-6">
+              <div className="p-6 rounded-2xl bg-white/70 border border-stone-200/80 space-y-4">
+                <Skeleton className="h-5 w-40 rounded-lg bg-stone-200/70" />
+                <Skeleton className="h-10 w-full rounded-md bg-stone-200/50" />
+                <Skeleton className="h-10 w-full rounded-md bg-stone-200/50" />
+              </div>
+              <div className="p-6 rounded-2xl bg-white/70 border border-stone-200/80 space-y-3">
+                <Skeleton className="h-5 w-32 rounded-lg bg-stone-200/70" />
+                <Skeleton className="h-2 w-full rounded-full bg-stone-200/60" />
+                <Skeleton className="h-9 w-full rounded-xl bg-stone-200/70" />
+              </div>
+            </div>
           </div>
         </div>
       </DashboardLayout>
-    )
+    );
   }
 
   return (
     <DashboardLayout sidebar={sidebar}>
-      {/* Welcome Section */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-900 mb-2">
-          Welcome back, {getDisplayName()}!
-        </h1>
-        <p className="text-gray-600">Here's your investment portfolio overview</p>
-      </div>
-
-      {/* Key Stats Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
-        <div className="bg-linear-to-br from-green-500 to-green-600 rounded-xl p-4 text-white shadow-lg">
-          <BanknotesIcon className="w-8 h-8 mb-2 opacity-80" />
-          <div className="text-2xl font-bold">₹{stats.totalInvested.toLocaleString()}</div>
-          <div className="text-sm opacity-90">Total Invested</div>
+      <div className="space-y-10 pb-16">
+        {/* Clean Welcome Header */}
+        <div className="pt-2">
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-stone-900 tracking-tight">
+            Welcome back, <span className="text-[#8d4624]">{getDisplayName()}</span>
+          </h1>
+          <p className="mt-1 text-sm text-stone-500">
+            Investment portfolio performance, active positions, and vetted deal flow
+          </p>
         </div>
 
-        <div className="bg-linear-to-br from-blue-500 to-blue-600 rounded-xl p-4 text-white shadow-lg">
-          <ChartBarIcon className="w-8 h-8 mb-2 opacity-80" />
-          <div className="text-2xl font-bold">{stats.activeInvestments}</div>
-          <div className="text-sm opacity-90">Active Investments</div>
+        {/* Floating Metrics Strip */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+          <div className="p-5 rounded-2xl bg-white/60 dark:bg-stone-900/40 backdrop-blur-lg border border-stone-200/60 shadow-xs space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-stone-500 uppercase tracking-wider">
+                Total Invested
+              </span>
+              <div className="w-8 h-8 rounded-lg bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center shrink-0">
+                <BanknotesIcon className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="text-2xl sm:text-3xl font-black text-stone-900">
+              ₹{stats.totalInvested.toLocaleString('en-IN')}
+            </div>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-white/60 dark:bg-stone-900/40 backdrop-blur-lg border border-stone-200/60 shadow-xs space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-stone-500 uppercase tracking-wider">
+                Investments
+              </span>
+              <div className="w-8 h-8 rounded-lg bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center shrink-0">
+                <ChartBarIcon className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="text-2xl sm:text-3xl font-black text-stone-900">
+              {stats.activeInvestments}
+            </div>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-white/60 dark:bg-stone-900/40 backdrop-blur-lg border border-stone-200/60 shadow-xs space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-stone-500 uppercase tracking-wider">
+                Companies
+              </span>
+              <div className="w-8 h-8 rounded-lg bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center shrink-0">
+                <BuildingOfficeIcon className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="text-2xl sm:text-3xl font-black text-stone-900">
+              {stats.portfolioCompanies}
+            </div>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-white/60 dark:bg-stone-900/40 backdrop-blur-lg border border-stone-200/60 shadow-xs space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-stone-500 uppercase tracking-wider">
+                Saved Deals
+              </span>
+              <div className="w-8 h-8 rounded-lg bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center shrink-0">
+                <BookmarkIcon className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="text-2xl sm:text-3xl font-black text-stone-900">
+              {stats.savedProjects}
+            </div>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-white/60 dark:bg-stone-900/40 backdrop-blur-lg border border-stone-200/60 shadow-xs space-y-2 col-span-2 md:col-span-1">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-stone-500 uppercase tracking-wider">
+                Total Equity
+              </span>
+              <div className="w-8 h-8 rounded-lg bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center shrink-0">
+                <ArrowTrendingUpIcon className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="text-2xl sm:text-3xl font-black text-[#8d4624]">
+              {stats.totalEquity.toFixed(2)}%
+            </div>
+          </div>
         </div>
 
-        <div className="bg-linear-to-br from-purple-500 to-purple-600 rounded-xl p-4 text-white shadow-lg">
-          <BuildingOfficeIcon className="w-8 h-8 mb-2 opacity-80" />
-          <div className="text-2xl font-bold">{stats.portfolioCompanies}</div>
-          <div className="text-sm opacity-90">Portfolio Companies</div>
-        </div>
+        {/* Main Content Grid */}
+        <div className="grid lg:grid-cols-3 gap-6">
+          {/* Left Column - Recent Investments & Trending */}
+          <div className="lg:col-span-2 space-y-8">
+            {/* Recent Investments */}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xl font-bold text-stone-900 tracking-tight">
+                    Recent Investments
+                  </h2>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    Latest capital allocations and equity stakes
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => navigate('/investments')}
+                  className="text-xs text-[#8d4624] hover:bg-[#f5e9dd] font-semibold rounded-xl"
+                >
+                  View All
+                </Button>
+              </div>
 
-        <div className="bg-linear-to-br from-pink-500 to-pink-600 rounded-xl p-4 text-white shadow-lg">
-          <BookmarkIcon className="w-8 h-8 mb-2 opacity-80" />
-          <div className="text-2xl font-bold">{stats.savedProjects}</div>
-          <div className="text-sm opacity-90">Saved Projects</div>
-        </div>
-
-        <div className="bg-linear-to-br from-indigo-500 to-indigo-600 rounded-xl p-4 text-white shadow-lg">
-          <ArrowTrendingUpIcon className="w-8 h-8 mb-2 opacity-80" />
-          <div className="text-2xl font-bold">{stats.totalEquity.toFixed(2)}%</div>
-          <div className="text-sm opacity-90">Total Equity</div>
-        </div>
-      </div>
-
-      {/* Main Content Grid */}
-      <div className="grid lg:grid-cols-3 gap-6">
-        {/* Left Column - Recent Investments & Trending */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Recent Investments */}
-          <div className="bg-white rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-semibold text-gray-900">Recent Investments</h2>
-              <button
-                onClick={() => navigate('/investments')}
-                className="text-sm text-pink-600 hover:text-pink-700 font-medium"
-              >
-                View All
-              </button>
+              {recentInvestments.length > 0 ? (
+                <div className="space-y-3">
+                  {recentInvestments.map((investment, index) => {
+                    const myAmount = Number(investment.myAmount) || 0;
+                    const myEquity = Number(investment.myEquity) || 0;
+                    return (
+                      <div
+                        key={`${investment.id || 'project'}-${
+                          investment.investmentDate?.getTime?.() || index
+                        }`}
+                        className="p-5 rounded-2xl bg-white/70 dark:bg-stone-900/60 backdrop-blur-xl border border-stone-200/80 hover:border-[#8d4624]/40 shadow-xs transition-all flex items-center justify-between gap-4"
+                      >
+                        <div className="min-w-0">
+                          <h3 className="text-base font-bold text-stone-900 truncate">
+                            {investment.projectName}
+                          </h3>
+                          <p className="text-xs text-stone-500 mt-0.5">
+                            Invested on{' '}
+                            {new Date(
+                              investment.investmentDate
+                            ).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-base font-black text-stone-900">
+                            ₹{myAmount.toLocaleString('en-IN')}
+                          </div>
+                          <Badge className="mt-1 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                            {myEquity.toFixed(2)}% equity
+                          </Badge>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="p-10 rounded-2xl border border-dashed border-stone-300 text-center bg-white/40 backdrop-blur-sm">
+                  <div className="w-11 h-11 rounded-2xl bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center mx-auto mb-3">
+                    <BanknotesIcon className="w-5 h-5" />
+                  </div>
+                  <h4 className="text-base font-semibold text-stone-900">
+                    No Investments Yet
+                  </h4>
+                  <p className="text-xs text-stone-500 mt-1 max-w-sm mx-auto leading-relaxed">
+                    Explore vetted women-led ventures actively raising capital on the platform.
+                  </p>
+                  <Button
+                    onClick={() => navigate('/browse-projects')}
+                    className="mt-4 bg-[#8d4624] hover:bg-[#72371c] text-white text-xs rounded-xl px-5 font-semibold"
+                  >
+                    Browse Projects
+                  </Button>
+                </div>
+              )}
             </div>
 
-            {recentInvestments.length > 0 ? (
-              <div className="space-y-4">
-                {recentInvestments.map((investment, index) => {
-                  const myAmount = Number(investment.myAmount) || 0;
-                  const myEquity = Number(investment.myEquity) || 0;
-                  return (
-                  <div
-                    key={`${investment.id || 'project'}-${investment.investmentDate?.getTime?.() || index}`}
-                    className="flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors"
-                  >
-                    <div className="flex-1">
-                      <h3 className="font-semibold text-gray-900">{investment.projectName}</h3>
-                      <p className="text-sm text-gray-600">
-                        Invested on {new Date(investment.investmentDate).toLocaleDateString('en-IN')}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <div className="font-bold text-gray-900">₹{myAmount.toLocaleString()}</div>
-                      <div className="text-sm text-green-600">{myEquity.toFixed(2)}% equity</div>
-                    </div>
-                  </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="text-center py-8">
-                <BanknotesIcon className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-                <p className="text-gray-500">No investments yet</p>
-                <button
-                  onClick={() => navigate('/investor/browse-projects')}
-                  className="mt-4 px-6 py-2 bg-linear-to-r from-pink-500 to-purple-500 text-white rounded-lg font-medium hover:shadow-lg transition-all"
+            {/* Trending Investment Opportunities */}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xl font-bold text-stone-900 tracking-tight">
+                    Trending Opportunities
+                  </h2>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    High-momentum fundraising campaigns open for investment
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => navigate('/browse-projects')}
+                  className="text-xs text-[#8d4624] hover:bg-[#f5e9dd] font-semibold rounded-xl"
                 >
-                  Browse Projects
-                </button>
+                  View All
+                </Button>
+              </div>
+
+              {trendingProjects.length > 0 ? (
+                <div className="grid md:grid-cols-2 gap-4">
+                  {trendingProjects.map((project) => {
+                    const pct = Math.round(project.fundingPercentage || 0);
+                    return (
+                      <div
+                        key={project.id}
+                        onClick={() => navigate('/browse-projects')}
+                        className="group p-5 rounded-2xl bg-white/70 dark:bg-stone-900/60 backdrop-blur-xl border border-stone-200/80 hover:border-[#8d4624]/40 shadow-xs hover:shadow-xl transition-all duration-300 cursor-pointer space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <h3 className="text-base font-bold text-stone-900 group-hover:text-[#8d4624] transition-colors truncate">
+                              {project.projectName}
+                            </h3>
+                            <p className="text-xs text-stone-500 flex items-center gap-1 mt-0.5">
+                              <UsersIcon className="w-3.5 h-3.5 text-stone-400" />
+                              <span>{project.totalInvestors || 0} investors</span>
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <Badge className="bg-[#f5e9dd] text-[#8d4624] border border-[#8d4624]/20 text-[11px] font-semibold">
+                              {pct}%
+                            </Badge>
+                            <div className="w-7 h-7 rounded-full flex items-center justify-center bg-stone-100 text-stone-400 group-hover:bg-[#8d4624] group-hover:text-white transition-colors">
+                              <ArrowUpRightIcon className="w-3.5 h-3.5" />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 pt-1">
+                          <Progress
+                            value={Math.min(pct, 100)}
+                            className="h-1.5 bg-stone-100"
+                          />
+                          <div className="flex items-center justify-between text-xs pt-0.5">
+                            <span className="text-stone-500">
+                              Goal: ₹
+                              {(
+                                (Number(project.fundingGoal) || 0) / 100000
+                              ).toFixed(1)}
+                              L
+                            </span>
+                            <span className="font-bold text-[#8d4624]">
+                              Raised: ₹
+                              {(
+                                (Number(project.currentFunding) || 0) / 100000
+                              ).toFixed(1)}
+                              L
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="p-8 rounded-2xl border border-[#8d4624]/20 text-center">
+                  <p className="text-xs text-stone-500">
+                    No active fundraising campaigns available right now.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right Column - Summary & Profile */}
+          <div className="space-y-6">
+            {/* Investment Summary */}
+            <div className="p-6 rounded-2xl bg-transparent border border-[#8d4624]/20 space-y-4">
+              <div className="border-b border-[#8d4624]/15 pb-3">
+                <h3 className="text-base font-bold text-stone-900">
+                  Portfolio Summary
+                </h3>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Key capital deployment averages
+                </p>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div className="flex items-center justify-between py-2 border-b border-[#8d4624]/10">
+                  <span className="text-stone-500 font-medium">
+                    Active Positions
+                  </span>
+                  <span className="font-bold text-stone-900">
+                    {stats.activeInvestments}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-2 border-b border-[#8d4624]/10">
+                  <span className="text-stone-500 font-medium">
+                    Average Ticket Size
+                  </span>
+                  <span className="font-bold text-stone-900">
+                    ₹
+                    {stats.activeInvestments > 0
+                      ? Math.round(
+                          stats.totalInvested / stats.activeInvestments
+                        ).toLocaleString('en-IN')
+                      : 0}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-1">
+                  <span className="text-stone-500 font-medium">
+                    Combined Equity
+                  </span>
+                  <span className="font-bold text-[#8d4624]">
+                    {stats.totalEquity.toFixed(2)}%
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Profile Completion */}
+            {investorProfile && (
+              <div className="p-6 rounded-2xl bg-transparent border border-[#8d4624]/20 space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-bold text-stone-900">
+                      Investor Profile
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5 leading-relaxed">
+                      {isProfileComplete
+                        ? 'Your investment thesis and criteria are verified.'
+                        : 'Complete your thesis to match with relevant founders.'}
+                    </p>
+                  </div>
+                  <div className="w-9 h-9 rounded-xl bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center shrink-0">
+                    <UserCircleIcon className="w-5 h-5" />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-stone-600">
+                      Completion
+                    </span>
+                    <Badge
+                      className={`text-[10px] font-semibold ${
+                        isProfileComplete
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-[#f5e9dd] text-[#8d4624] border border-[#8d4624]/25'
+                      }`}
+                    >
+                      {profileCompletion}%
+                    </Badge>
+                  </div>
+                  <Progress
+                    value={profileCompletion}
+                    className="h-1.5 bg-stone-100"
+                  />
+                </div>
+
+                <Button
+                  onClick={() => navigate('/profile')}
+                  className="w-full bg-[#8d4624] hover:bg-[#72371c] text-white rounded-xl text-xs font-semibold h-9 shadow-xs"
+                >
+                  {isProfileComplete ? 'View Profile' : 'Complete Profile'}
+                </Button>
               </div>
             )}
           </div>
-
-          {/* Trending Investment Opportunities */}
-          <div className="bg-white rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-semibold text-gray-900">Trending Opportunities</h2>
-              <button
-                onClick={() => navigate('/browse-projects')}
-                className="text-sm text-pink-600 hover:text-pink-700 font-medium"
-              >
-                View All
-              </button>
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-4">
-              {trendingProjects.map((project) => (
-                <div key={project.id} onClick={() => navigate('/browse-projects')} className="bg-linear-to-br from-gray-50 to-gray-100 rounded-xl p-4 hover:shadow-md transition-all cursor-pointer">
-                  <div className="flex items-start justify-between mb-2">
-                    <div className="flex-1">
-                      <h3 className="font-semibold text-gray-900 mb-1">{project.projectName}</h3>
-                      <p className="text-xs text-gray-600 flex items-center gap-1">
-                        <UsersIcon className="w-3 h-3" />
-                        {project.totalInvestors || 0} investors
-                      </p>
-                    </div>
-                    <span className="px-2 py-1 bg-green-100 text-green-700 text-xs rounded-full font-medium">
-                      {Math.round(project.fundingPercentage || 0)}%
-                    </span>
-                  </div>
-                  
-                  <div className="space-y-2">
-                    <div className="w-full bg-gray-200 rounded-full h-2">
-                      <div 
-                        className="bg-linear-to-r from-pink-500 to-purple-500 h-2 rounded-full transition-all"
-                        style={{ width: `${Math.min(project.fundingPercentage || 0, 100)}%` }}
-                      ></div>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-gray-600">
-                        Goal: ₹{((Number(project.fundingGoal) || 0) / 100000).toFixed(1)}L
-                      </span>
-                      <span className="font-semibold text-pink-600">
-                        ₹{((Number(project.currentFunding) || 0) / 100000).toFixed(1)}L
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column - Info */}
-        <div className="space-y-6">
-          {/* Investment Summary */}
-          <div className="bg-white rounded-2xl p-6 shadow-sm">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Investment Summary</h3>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-                <span className="text-sm text-gray-600">Active Projects</span>
-                <span className="font-semibold text-gray-900">{stats.activeInvestments}</span>
-              </div>
-              {/* <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-                <span className="text-sm text-gray-600">Portfolio Value</span>
-                <span className="font-semibold text-green-600">₹{Math.round(stats.totalInvested + stats.totalReturns).toLocaleString()}</span>
-              </div> */}
-              <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-                <span className="text-sm text-gray-600">Avg Investment</span>
-                <span className="font-semibold text-gray-900">
-                  ₹{stats.activeInvestments > 0 ? Math.round(stats.totalInvested / stats.activeInvestments).toLocaleString() : 0}
-                </span>
-              </div>
-              {/* <div className="flex items-center justify-between">
-                <span className="text-sm text-gray-600">Total Returns</span>
-                <span className="font-semibold text-purple-600">₹{Math.round(stats.totalReturns).toLocaleString()}</span>
-              </div> */}
-            </div>
-          </div>
-
-          {/* Profile Completion */}
-          {investorProfile && (
-            <div className={isProfileComplete ? "bg-green-50 rounded-2xl p-6" : "bg-blue-50 rounded-2xl p-6"}>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">Profile Status</h3>
-              <p className="text-sm text-gray-600 mb-3">
-                {isProfileComplete
-                  ? 'Your profile is complete. Great job!'
-                  : 'Complete your profile to discover better opportunities'}
-              </p>
-              <div className="w-full bg-gray-200 rounded-full h-2 mb-2">
-                <div
-                  className={isProfileComplete ? "bg-green-500 h-2 rounded-full transition-all duration-300" : "bg-blue-500 h-2 rounded-full transition-all duration-300"}
-                  style={{ width: `${profileCompletion}%` }}
-                ></div>
-              </div>
-              <p className="text-xs text-gray-600 mb-3">
-                {isProfileComplete ? 'Profile complete' : `${profileCompletion}% Complete`}
-              </p>
-              <button
-                onClick={() => navigate('/profile')}
-                className={isProfileComplete
-                  ? "w-full py-2 bg-green-500 text-white rounded-lg text-sm font-medium hover:bg-green-600 transition-colors"
-                  : "w-full py-2 bg-blue-500 text-white rounded-lg text-sm font-medium hover:bg-blue-600 transition-colors"}
-              >
-                {isProfileComplete ? 'View Profile' : 'Complete Profile'}
-              </button>
-            </div>
-          )}
         </div>
       </div>
     </DashboardLayout>
-  )
-}
+  );
+};
 
-export default InvestorDashboard
+export default InvestorDashboard;

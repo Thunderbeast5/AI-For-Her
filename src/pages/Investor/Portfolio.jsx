@@ -1,29 +1,38 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import WarliLoader from '../../components/WarliLoader';
 import DashboardLayout from '../../components/DashboardLayout';
 import InvestorSidebar from '../../components/InvestorSidebar';
 import { db } from '../../firebase';
 import { collection, query, onSnapshot } from 'firebase/firestore';
 import {
   BriefcaseIcon,
-  ChartBarIcon,
   ArrowTrendingUpIcon,
-  CalendarIcon,
-  CurrencyRupeeIcon,
+  ClockIcon,
+  ChartPieIcon,
+  BanknotesIcon,
   BuildingOfficeIcon,
   TrophyIcon,
-  ClockIcon,
-  XMarkIcon,
-  ChartPieIcon,
-  BanknotesIcon
+  MagnifyingGlassIcon
 } from '@heroicons/react/24/outline';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Progress } from '@/components/ui/progress';
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 const Portfolio = () => {
   const { currentUser } = useAuth();
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [investments, setInvestments] = useState([]);
   const [selectedInvestment, setSelectedInvestment] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const [stats, setStats] = useState({
     totalInvested: 0,
     totalEquity: 0,
@@ -31,117 +40,194 @@ const Portfolio = () => {
     totalReturns: 0,
     activeProjects: 0,
     totalTransactions: 0,
-    avgInvestment: 0
+    avgInvestment: 0,
   });
 
   useEffect(() => {
-    const fetchPortfolio = async () => {
-      if (!currentUser?.uid) {
-        setLoading(false);
-        return;
-      }
+    if (!currentUser?.uid) {
+      setLoading(false);
+      return undefined;
+    }
 
-      try {
-        // Load all investment projects and filter by investorId client-side,
-        // because investors is an array of objects, not plain IDs
-        const projectsQuery = query(collection(db, 'investment-projects'));
-        const unsubscribe = onSnapshot(projectsQuery, (querySnapshot) => {
-          const allProjects = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    const projectsQuery = query(collection(db, 'investment-projects'));
+    const unsubscribe = onSnapshot(
+      projectsQuery,
+      (querySnapshot) => {
+        const allProjects = querySnapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...docSnap.data(),
+        }));
 
-          const myInvestments = [];
-          let totalInv = 0;
-          let totalEq = 0;
-          const portfolioCompanies = new Set();
-          const uniqueProjects = new Set();
+        const myInvestments = [];
+        let totalInv = 0;
+        let totalEq = 0;
+        const uniqueProjects = new Set();
 
-          allProjects.forEach(project => {
-            const investorData = project.investors?.filter(inv => inv.investorId === currentUser.uid) || [];
-            
-            if (investorData.length > 0) {
-              uniqueProjects.add(project.id);
-              portfolioCompanies.add(project.startupId);
+        allProjects.forEach((project) => {
+          const investorData =
+            project.investors?.filter(
+              (inv) => inv.investorId === currentUser.uid
+            ) || [];
+
+          if (investorData.length > 0) {
+            uniqueProjects.add(project.id);
+          }
+
+          investorData.forEach((investment, idx) => {
+            const investmentAmount = Number(investment.amount) || 0;
+            const equityPercent = Number(investment.equityPercentage) || 0;
+
+            let growthRate = 0.05;
+            if (project.fundingPercentage >= 80) {
+              growthRate = 0.2;
+            } else if (project.fundingPercentage >= 50) {
+              growthRate = 0.12;
             }
-            
-            investorData.forEach(investment => {
-              const investmentAmount = investment.amount;
-              const equityPercent = Number(investment.equityPercentage) || 0;
-              
-              let growthRate = 0;
-              if (project.fundingPercentage >= 80) {
-                growthRate = 0.15 + (Math.random() * 0.15);
-              } else if (project.fundingPercentage >= 50) {
-                growthRate = 0.08 + (Math.random() * 0.12);
-              } else {
-                growthRate = 0.03 + (Math.random() * 0.07);
-              }
-              
-              const currentProjectValue = investmentAmount * (1 + growthRate);
-              const estimatedReturn = currentProjectValue - investmentAmount;
-              
-              totalInv += investmentAmount;
-              totalEq += equityPercent;
 
-              myInvestments.push({
-                investmentId: investment.id,
-                projectId: project.id,
-                projectName: project.projectName,
-                startupName: project.startupId?.name || 'Unnamed Startup',
-                industry: project.startupId?.industry || 'Other',
-                stage: project.startupId?.stage || 'Growth',
-                investedAmount: investmentAmount,
-                equityPercentage: equityPercent,
-                investmentDate: investment.date.toDate(),
-                status: investment.status || 'confirmed',
-                fundingProgress: project.fundingPercentage || 0,
-                currentValue: currentProjectValue,
-                estimatedReturn: estimatedReturn,
-                roi: investmentAmount > 0 ? ((estimatedReturn / investmentAmount) * 100) : 0,
-                totalInvestors: project.totalInvestors || 0,
-                fundingGoal: project.fundingGoal,
-                currentFunding: project.currentFunding
-              });
+            const currentProjectValue = investmentAmount * (1 + growthRate);
+            const estimatedReturn = currentProjectValue - investmentAmount;
+
+            totalInv += investmentAmount;
+            totalEq += equityPercent;
+
+            const parsedDate =
+              typeof investment.date?.toDate === 'function'
+                ? investment.date.toDate()
+                : investment.date
+                ? new Date(investment.date)
+                : new Date();
+
+            myInvestments.push({
+              investmentId:
+                investment.id ||
+                `${project.id}-${parsedDate.getTime()}-${idx}`,
+              projectId: project.id,
+              projectName: project.projectName || 'Untitled Venture',
+              startupName: project.startupId?.name || 'Venture Profile',
+              industry: project.startupId?.industry || 'General',
+              stage: project.startupId?.stage || 'Growth',
+              investedAmount: investmentAmount,
+              equityPercentage: equityPercent,
+              investmentDate: parsedDate,
+              status: investment.status || 'confirmed',
+              fundingProgress: project.fundingPercentage || 0,
+              currentValue: currentProjectValue,
+              estimatedReturn,
+              roi:
+                investmentAmount > 0
+                  ? (estimatedReturn / investmentAmount) * 100
+                  : 0,
+              totalInvestors: project.totalInvestors || 0,
+              fundingGoal: project.fundingGoal || 0,
+              currentFunding: project.currentFunding || 0,
             });
           });
-
-          myInvestments.sort((a, b) => b.investmentDate - a.investmentDate);
-          setInvestments(myInvestments);
-
-          const totalReturns = myInvestments.reduce((sum, inv) => sum + inv.estimatedReturn, 0);
-          const portfolioValue = totalInv + totalReturns;
-          const totalTransactions = myInvestments.length;
-
-          setStats({
-            totalInvested: totalInv,
-            totalEquity: totalEq,
-            portfolioValue: portfolioValue,
-            totalReturns: totalReturns,
-            activeProjects: uniqueProjects.size,
-            totalTransactions: totalTransactions,
-            avgInvestment: totalTransactions > 0 ? totalInv / totalTransactions : 0
-          });
-
-          setLoading(false);
         });
 
-        return unsubscribe;
-      } catch (error) {
+        myInvestments.sort((a, b) => b.investmentDate - a.investmentDate);
+        setInvestments(myInvestments);
+
+        const totalReturns = myInvestments.reduce(
+          (sum, inv) => sum + inv.estimatedReturn,
+          0
+        );
+        const portfolioValue = totalInv + totalReturns;
+        const totalTransactions = myInvestments.length;
+
+        setStats({
+          totalInvested: totalInv,
+          totalEquity: totalEq,
+          portfolioValue,
+          totalReturns,
+          activeProjects: uniqueProjects.size,
+          totalTransactions,
+          avgInvestment:
+            totalTransactions > 0 ? totalInv / totalTransactions : 0,
+        });
+
+        setLoading(false);
+      },
+      (error) => {
         console.error('Error fetching portfolio:', error);
         setLoading(false);
       }
-    };
+    );
 
-    fetchPortfolio();
+    return () => unsubscribe();
   }, [currentUser]);
+
+  const filteredInvestments = useMemo(() => {
+    if (!searchQuery.trim()) return investments;
+    const q = searchQuery.toLowerCase();
+    return investments.filter(
+      (inv) =>
+        inv.projectName?.toLowerCase().includes(q) ||
+        inv.startupName?.toLowerCase().includes(q) ||
+        inv.industry?.toLowerCase().includes(q) ||
+        inv.stage?.toLowerCase().includes(q)
+    );
+  }, [investments, searchQuery]);
 
   const sidebar = useMemo(() => <InvestorSidebar />, []);
 
   if (loading) {
     return (
       <DashboardLayout sidebar={sidebar}>
-        <div className="flex items-center justify-center min-h-[400px]">
-          <div className="text-center">
-            <WarliLoader size={88} />
-            <p className="mt-4 text-gray-600">Loading portfolio...</p>
+        <div className="space-y-8 pb-20">
+          {/* Header Skeleton */}
+          <div className="pt-2 space-y-2">
+            <Skeleton className="h-9 w-56 rounded-xl bg-stone-200/70" />
+            <Skeleton className="h-4 w-80 rounded-lg bg-stone-200/60" />
+          </div>
+
+          {/* Metrics Strip Skeleton */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="p-5 rounded-2xl border border-[#8d4624]/20 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-3 w-24 rounded-md bg-stone-200/60" />
+                  <Skeleton className="w-9 h-9 rounded-xl bg-stone-200/70" />
+                </div>
+                <Skeleton className="h-8 w-24 rounded-lg bg-stone-200/70" />
+              </div>
+            ))}
+          </div>
+
+          {/* Distribution Skeleton */}
+          <div className="p-6 rounded-2xl border border-[#8d4624]/20 space-y-4">
+            <Skeleton className="h-5 w-44 rounded-md bg-stone-200/70" />
+            <div className="grid md:grid-cols-2 gap-6">
+              <div className="space-y-3">
+                <Skeleton className="h-10 w-full rounded-xl bg-stone-200/50" />
+                <Skeleton className="h-10 w-full rounded-xl bg-stone-200/50" />
+              </div>
+              <div className="space-y-3">
+                <Skeleton className="h-10 w-full rounded-xl bg-stone-200/50" />
+                <Skeleton className="h-10 w-full rounded-xl bg-stone-200/50" />
+              </div>
+            </div>
+          </div>
+
+          {/* Investment Grid Skeleton */}
+          <div className="grid md:grid-cols-2 gap-6">
+            {[1, 2].map((i) => (
+              <div
+                key={i}
+                className="p-6 rounded-2xl border border-[#8d4624]/20 space-y-4"
+              >
+                <div className="flex justify-between items-start">
+                  <div className="space-y-1.5">
+                    <Skeleton className="h-5 w-40 rounded-md bg-stone-200/70" />
+                    <Skeleton className="h-4 w-24 rounded-md bg-stone-200/60" />
+                  </div>
+                  <Skeleton className="h-5 w-16 rounded-full bg-stone-200/60" />
+                </div>
+                <Skeleton className="h-16 w-full rounded-xl bg-stone-200/50" />
+              </div>
+            ))}
           </div>
         </div>
       </DashboardLayout>
@@ -149,274 +235,502 @@ const Portfolio = () => {
   }
 
   return (
-    <DashboardLayout sidebar={sidebar}>
-      {/* Stats Overview - Only key metrics */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4 mb-8">
-        <div className="bg-linear-to-br from-blue-500 to-blue-600 rounded-xl p-4 text-white shadow-lg">
-          <BanknotesIcon className="w-8 h-8 mb-2 opacity-80" />
-          <div className="text-2xl font-bold">₹{Math.round(stats.totalInvested).toLocaleString()}</div>
-          <div className="text-sm opacity-90">Total Invested</div>
-        </div>
+    <>
+      <DashboardLayout sidebar={sidebar}>
+        <div className="space-y-8 pb-20">
+          {/* Header */}
+          {/* <div className="pt-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight">
+              Investment <span className="text-[#8d4624]">Portfolio</span>
+            </h1>
+            <p className="mt-1 text-xs sm:text-sm text-stone-500">
+              Monitor equity positions, capital allocation, and estimated venture valuations
+            </p>
+          </div> */}
 
-        <div className="bg-linear-to-br from-pink-500 to-pink-600 rounded-xl p-4 text-white shadow-lg">
-          <ChartPieIcon className="w-8 h-8 mb-2 opacity-80" />
-          <div className="text-2xl font-bold">{(Number(stats.totalEquity) || 0).toFixed(2)}%</div>
-          <div className="text-sm opacity-90">Total Equity</div>
-        </div>
-
-        <div className="bg-linear-to-br from-orange-500 to-orange-600 rounded-xl p-4 text-white shadow-lg">
-          <BriefcaseIcon className="w-8 h-8 mb-2 opacity-80" />
-          <div className="text-2xl font-bold">{stats.activeProjects}</div>
-          <div className="text-sm opacity-90">Active Projects</div>
-        </div>
-      </div>
-
-      {/* Portfolio Distribution Chart */}
-      {investments.length > 0 && (
-        <div className="bg-white rounded-2xl p-6 shadow-sm mb-8">
-          <h2 className="text-xl font-semibold text-gray-900 mb-6">Portfolio Distribution</h2>
-          <div className="grid md:grid-cols-2 gap-6">
-            {/* By Amount */}
-            <div>
-              <h3 className="text-sm font-medium text-gray-600 mb-3">By Investment Amount</h3>
-              <div className="space-y-3">
-                {investments.slice(0, 5).map((inv, idx) => {
-                  const amt = Number(inv.investedAmount) || 0;
-                  const totalInv = Number(stats.totalInvested) || 0;
-                  const pct = totalInv > 0 ? (amt / totalInv) * 100 : 0;
-                  return (
-                    <div key={idx}>
-                      <div className="flex items-center justify-between text-sm mb-1">
-                        <span className="text-gray-700">{inv.projectName}</span>
-                        <span className="font-semibold text-gray-900">₹{amt.toLocaleString()}</span>
-                      </div>
-                      <div
-                        style={{ width: `${pct}%` }}
-                        className="bg-linear-to-r from-pink-500 to-purple-500 h-2 rounded-full"
-                      />
-                    </div>
-                  );
-                })}
+          {/* Key Metrics */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="p-5 rounded-2xl bg-transparent border border-[#8d4624]/20 flex items-center justify-between">
+              <div>
+                <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider block">
+                  Total Invested
+                </span>
+                <p className="text-2xl sm:text-3xl font-black text-stone-900 mt-1">
+                  ₹{Math.round(stats.totalInvested).toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center shrink-0">
+                <BanknotesIcon className="w-5 h-5" />
               </div>
             </div>
 
-            {/* By Equity */}
-            <div>
-              <h3 className="text-sm font-medium text-gray-600 mb-3">By Equity Ownership</h3>
-              <div className="space-y-3">
-                {investments.slice(0, 5).map((inv, idx) => {
-                  const eq = Number(inv.equityPercentage) || 0;
-                  const totalEq = Number(stats.totalEquity) || 0;
-                  const pct = totalEq > 0 ? (eq / totalEq) * 100 : 0;
-                  return (
-                    <div key={idx}>
-                      <div className="flex items-center justify-between text-sm mb-1">
-                        <span className="text-gray-700">{inv.projectName}</span>
-                        <span className="font-semibold text-gray-900">{eq.toFixed(2)}%</span>
-                      </div>
-                      <div
-                        style={{ width: `${pct}%` }}
-                        className="bg-linear-to-r from-blue-500 to-cyan-500 h-2 rounded-full"
-                      />
-                    </div>
-                  );
-                })}
+            <div className="p-5 rounded-2xl bg-transparent border border-[#8d4624]/20 flex items-center justify-between">
+              <div>
+                <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider block">
+                  Total Equity
+                </span>
+                <p className="text-2xl sm:text-3xl font-black text-[#8d4624] mt-1">
+                  {(Number(stats.totalEquity) || 0).toFixed(2)}%
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center shrink-0">
+                <ChartPieIcon className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-transparent border border-[#8d4624]/20 flex items-center justify-between">
+              <div>
+                <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider block">
+                  Active Ventures
+                </span>
+                <p className="text-2xl sm:text-3xl font-black text-stone-900 mt-1">
+                  {stats.activeProjects}
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center shrink-0">
+                <BriefcaseIcon className="w-5 h-5" />
               </div>
             </div>
           </div>
-        </div>
-      )}
 
-      {/* Investment List */}
-      <div className="bg-white rounded-2xl p-6 shadow-sm">
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-semibold text-gray-900">All Investments</h2>
-          <span className="text-sm text-gray-600">{investments.length} investments</span>
-        </div>
+          {/* Portfolio Distribution */}
+          {investments.length > 0 && (
+            <div className="p-6 rounded-2xl bg-transparent border border-[#8d4624]/20 space-y-5">
+              <div className="flex items-center justify-between border-b border-[#8d4624]/15 pb-3">
+                <div>
+                  <h2 className="text-base font-bold text-stone-900">
+                    Portfolio Distribution
+                  </h2>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    Allocation weight across top active holdings
+                  </p>
+                </div>
+                <div className="w-8 h-8 rounded-lg bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center">
+                  <ChartPieIcon className="w-4 h-4" />
+                </div>
+              </div>
 
-        {investments.length === 0 ? (
-          <div className="text-center py-12">
-            <BriefcaseIcon className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-600 mb-2">No investments yet</p>
-            <p className="text-sm text-gray-500">Start investing in startups to build your portfolio</p>
-          </div>
-        ) : (
-          <div className="grid md:grid-cols-2 gap-4">
-            {investments.map((investment) => (
-              <div key={investment.investmentId} onClick={() => setSelectedInvestment(investment)} className="p-5 bg-linear-to-br from-gray-50 to-gray-100 rounded-xl hover:shadow-lg transition-all cursor-pointer border border-gray-200">
-                <div className="flex items-start justify-between mb-3">
-                  <div className="flex-1">
-                    <h3 className="font-semibold text-gray-900 mb-1">{investment.projectName}</h3>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2 py-1 bg-blue-100 text-blue-700 text-xs rounded-full font-medium">
-                        {investment.industry}
+              <div className="grid md:grid-cols-2 gap-6">
+                {/* By Amount */}
+                <div className="space-y-3">
+                  <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider block">
+                    By Investment Amount
+                  </span>
+                  <div className="space-y-3">
+                    {investments.slice(0, 5).map((inv) => {
+                      const amt = Number(inv.investedAmount) || 0;
+                      const totalInv = Number(stats.totalInvested) || 0;
+                      const pct = totalInv > 0 ? (amt / totalInv) * 100 : 0;
+                      return (
+                        <div
+                          key={`amt-${inv.investmentId}`}
+                          className="p-3 rounded-xl border border-[#8d4624]/15 bg-white/40 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-stone-800 truncate pr-2">
+                              {inv.projectName}
+                            </span>
+                            <span className="font-bold text-stone-900 shrink-0">
+                              ₹{amt.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <Progress
+                            value={Math.min(pct, 100)}
+                            className="h-1.5 bg-stone-100"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* By Equity */}
+                <div className="space-y-3">
+                  <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider block">
+                    By Equity Ownership
+                  </span>
+                  <div className="space-y-3">
+                    {investments.slice(0, 5).map((inv) => {
+                      const eq = Number(inv.equityPercentage) || 0;
+                      const totalEq = Number(stats.totalEquity) || 0;
+                      const pct = totalEq > 0 ? (eq / totalEq) * 100 : 0;
+                      return (
+                        <div
+                          key={`eq-${inv.investmentId}`}
+                          className="p-3 rounded-xl border border-[#8d4624]/15 bg-white/40 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-stone-800 truncate pr-2">
+                              {inv.projectName}
+                            </span>
+                            <span className="font-bold text-[#8d4624] shrink-0">
+                              {eq.toFixed(2)}%
+                            </span>
+                          </div>
+                          <Progress
+                            value={Math.min(pct, 100)}
+                            className="h-1.5 bg-stone-100"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* All Investments */}
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold text-stone-900 tracking-tight">
+                  All Investments
+                </h2>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Click any holding to inspect detailed valuation and return metrics
+                </p>
+              </div>
+              <Badge className="bg-[#f5e9dd] text-[#8d4624] border border-[#8d4624]/25 text-xs font-semibold px-3 py-0.5 rounded-full w-fit">
+                {investments.length}{' '}
+                {investments.length === 1 ? 'Holding' : 'Holdings'}
+              </Badge>
+            </div>
+
+            {investments.length > 0 && (
+              <div className="relative max-w-md">
+                <MagnifyingGlassIcon className="w-4 h-4 text-stone-400 absolute left-3.5 top-3.5" />
+                <Input
+                  type="text"
+                  placeholder="Filter holdings by venture, sector, or stage..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-10 h-11 rounded-xl bg-transparent border-[#8d4624]/25 focus-visible:ring-[#8d4624] focus-visible:border-[#8d4624] text-stone-900 placeholder:text-stone-400"
+                />
+              </div>
+            )}
+
+            {investments.length === 0 ? (
+              <div className="text-center py-16 p-8 rounded-3xl border border-[#8d4624]/20">
+                <div className="w-12 h-12 rounded-2xl bg-[#f5e9dd] text-[#8d4624] flex items-center justify-center mx-auto mb-3">
+                  <BriefcaseIcon className="w-6 h-6" />
+                </div>
+                <h3 className="text-base font-bold text-stone-900">
+                  No Investments Yet
+                </h3>
+                <p className="text-xs text-stone-500 mt-1 max-w-sm mx-auto leading-relaxed">
+                  Explore vetted women-led ventures to begin building your equity portfolio.
+                </p>
+                <Button
+                  onClick={() => navigate('/browse-projects')}
+                  className="mt-5 bg-[#8d4624] hover:bg-[#72371c] text-white rounded-xl text-xs px-5 h-10 font-semibold"
+                >
+                  Browse Projects
+                </Button>
+              </div>
+            ) : filteredInvestments.length === 0 ? (
+              <div className="text-center py-14 p-8 rounded-3xl border border-[#8d4624]/20">
+                <MagnifyingGlassIcon className="w-10 h-10 text-[#8d4624] mx-auto mb-3 opacity-60" />
+                <h3 className="text-base font-bold text-stone-900">
+                  No holdings match your search
+                </h3>
+                <p className="text-xs text-stone-500 mt-1">
+                  Try searching with a different venture name, sector, or stage.
+                </p>
+              </div>
+            ) : (
+              <div className="grid md:grid-cols-2 gap-6">
+                {filteredInvestments.map((investment) => (
+                  <div
+                    key={investment.investmentId}
+                    onClick={() => setSelectedInvestment(investment)}
+                    className="p-6 rounded-2xl bg-transparent border border-[#8d4624]/20 hover:border-[#8d4624]/40 transition-all cursor-pointer flex flex-col justify-between space-y-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-base font-bold text-stone-900 truncate">
+                            {investment.projectName}
+                          </h3>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            <Badge className="bg-[#f5e9dd] text-[#8d4624] border-none text-[10px] font-semibold">
+                              {investment.industry}
+                            </Badge>
+                            <Badge
+                              variant="outline"
+                              className="border-[#8d4624]/25 text-[#8d4624] text-[10px] font-semibold"
+                            >
+                              {investment.stage}
+                            </Badge>
+                          </div>
+                        </div>
+
+                        <Badge
+                          className={`text-[11px] font-semibold shrink-0 ${
+                            investment.roi >= 0
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-red-50 text-red-700 border border-red-200'
+                          }`}
+                        >
+                          {investment.roi >= 0 ? '+' : ''}
+                          {investment.roi.toFixed(1)}%
+                        </Badge>
+                      </div>
+
+                      {/* Financial Summary Tiles */}
+                      <div className="grid grid-cols-3 gap-2.5 pt-2">
+                        <div className="p-2.5 rounded-xl border border-[#8d4624]/15 bg-white/40">
+                          <span className="text-[10px] font-semibold text-stone-400 uppercase block">
+                            Invested
+                          </span>
+                          <p className="text-xs font-bold text-stone-900 mt-0.5 truncate">
+                            ₹{investment.investedAmount.toLocaleString('en-IN')}
+                          </p>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl border border-[#8d4624]/15 bg-white/40">
+                          <span className="text-[10px] font-semibold text-stone-400 uppercase block">
+                            Est. Value
+                          </span>
+                          <p className="text-xs font-bold text-emerald-700 mt-0.5 truncate">
+                            ₹
+                            {Math.round(investment.currentValue).toLocaleString(
+                              'en-IN'
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl border border-[#8d4624]/15 bg-white/40">
+                          <span className="text-[10px] font-semibold text-stone-400 uppercase block">
+                            Equity
+                          </span>
+                          <p className="text-xs font-bold text-[#8d4624] mt-0.5">
+                            {(Number(investment.equityPercentage) || 0).toFixed(
+                              2
+                            )}
+                            %
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-[#8d4624]/10 flex items-center justify-between text-xs text-stone-500">
+                      <span className="inline-flex items-center gap-1.5">
+                        <ClockIcon className="w-3.5 h-3.5 text-stone-400" />
+                        {new Date(investment.investmentDate).toLocaleDateString(
+                          'en-IN',
+                          {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          }
+                        )}
                       </span>
-                      <span className="px-2 py-1 bg-green-100 text-green-700 text-xs rounded-full font-medium">
-                        {investment.stage}
+                      <span className="font-medium text-stone-700">
+                        Round: {Math.round(investment.fundingProgress)}% funded
                       </span>
                     </div>
                   </div>
-                  <span className={`px-3 py-1 rounded-full text-xs font-medium ${
-                    investment.roi >= 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                  }`}>
-                    {investment.roi >= 0 ? '+' : ''}{investment.roi.toFixed(1)}%
-                  </span>
-                </div>
-
-                <div className="space-y-2 mb-3">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-gray-600">Invested</span>
-                    <span className="font-semibold text-gray-900">₹{investment.investedAmount.toLocaleString()}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-gray-600">Current Value</span>
-                    <span className="font-semibold text-green-600">₹{Math.round(investment.currentValue).toLocaleString()}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-gray-600">Equity</span>
-                    <span className="font-semibold text-purple-600">
-                      {(Number(investment.equityPercentage) || 0).toFixed(2)}%
-                    </span>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-gray-200 flex items-center justify-between text-xs text-gray-500">
-                  <span className="flex items-center gap-1">
-                    <ClockIcon className="w-4 h-4" />
-                    {new Date(investment.investmentDate).toLocaleDateString('en-IN')}
-                  </span>
-                  <span className="text-gray-600">
-                    Funding: {Math.round(investment.fundingProgress)}%
-                  </span>
-                </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      </DashboardLayout>
 
       {/* Investment Detail Modal */}
-      {selectedInvestment && (
-        <div onClick={() => setSelectedInvestment(null)} className="fixed inset-0 backdrop-blur-sm bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-            {/* Modal Header */}
-            <div className="sticky top-0 bg-pink-400 text-white p-6 rounded-t-2xl flex justify-between items-center z-10">
-              <div>
-                <h2 className="text-2xl font-bold mb-1">{selectedInvestment.projectName}</h2>
-                <p className="text-sm opacity-90">{selectedInvestment.startupName}</p>
-              </div>
-              <button
-                onClick={() => setSelectedInvestment(null)}
-                className="p-2 hover:bg-white hover:bg-opacity-20 rounded-lg transition-all"
-              >
-                <XMarkIcon className="w-6 h-6" />
-              </button>
-            </div>
-
-            {/* Modal Content */}
-            <div className="p-6">
-              {/* Investment Overview */}
-              <div className="grid md:grid-cols-2 gap-4 mb-6">
-                <div className="p-4 bg-blue-50 rounded-xl">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm text-blue-600 font-medium">Invested Amount</span>
-                    <BanknotesIcon className="w-5 h-5 text-blue-500" />
-                  </div>
-                  <p className="text-2xl font-bold text-blue-900">₹{selectedInvestment.investedAmount.toLocaleString()}</p>
-                </div>
-
-                <div className="p-4 bg-green-50 rounded-xl">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm text-green-600 font-medium">Current Value</span>
-                    <ArrowTrendingUpIcon className="w-5 h-5 text-green-500" />
-                  </div>
-                  <p className="text-2xl font-bold text-green-900">₹{Math.round(selectedInvestment.currentValue).toLocaleString()}</p>
-                </div>
-
-                <div className="p-4 bg-purple-50 rounded-xl">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm text-purple-600 font-medium">Equity Owned</span>
-                    <ChartPieIcon className="w-5 h-5 text-purple-500" />
-                  </div>
-                  <p className="text-2xl font-bold text-purple-900">
-                    {(Number(selectedInvestment.equityPercentage) || 0).toFixed(2)}%
-                  </p>
-                </div>
-
-                <div className="p-4 bg-orange-50 rounded-xl">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm text-orange-600 font-medium">ROI</span>
-                    <TrophyIcon className="w-5 h-5 text-orange-500" />
-                  </div>
-                  <p className={`text-2xl font-bold ${selectedInvestment.roi >= 0 ? 'text-green-900' : 'text-red-900'}`}>
-                    {selectedInvestment.roi >= 0 ? '+' : ''}{selectedInvestment.roi.toFixed(1)}%
-                  </p>
-                </div>
-              </div>
-
-              {/* Investment Details */}
-              <div className="space-y-4">
-                <h3 className="text-lg font-semibold text-gray-900">Investment Details</h3>
-                
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <span className="text-sm text-gray-600">Investment Date</span>
-                    <p className="font-medium text-gray-900">{new Date(selectedInvestment.investmentDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
-                  </div>
-                  <div>
-                    <span className="text-sm text-gray-600">Status</span>
-                    <p className="font-medium text-green-600 capitalize">{selectedInvestment.status}</p>
-                  </div>
-                  <div>
-                    <span className="text-sm text-gray-600">Industry</span>
-                    <p className="font-medium text-gray-900">{selectedInvestment.industry}</p>
-                  </div>
-                  <div>
-                    <span className="text-sm text-gray-600">Stage</span>
-                    <p className="font-medium text-gray-900">{selectedInvestment.stage}</p>
-                  </div>
-                </div>
-
-                {/* Funding Progress */}
+      <Dialog
+        open={!!selectedInvestment}
+        onOpenChange={(open) => !open && setSelectedInvestment(null)}
+      >
+        <DialogContent className="max-w-2xl max-h-[90vh] p-0 flex flex-col rounded-3xl border border-[#8d4624]/20 bg-[#f5e9dd]/95 backdrop-blur-md shadow-2xl overflow-hidden">
+          {selectedInvestment && (
+            <>
+              {/* Solid Terracotta Header */}
+              <div className="bg-[#8d4624] text-white p-6 shrink-0 flex items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm text-gray-600">Funding Progress</span>
-                    <span className="text-sm font-medium text-gray-900">{Math.round(selectedInvestment.fundingProgress)}%</span>
+                  <DialogTitle className="text-xl font-bold text-white">
+                    {selectedInvestment.projectName}
+                  </DialogTitle>
+                  <p className="text-xs text-white/80 mt-0.5">
+                    {selectedInvestment.startupName}
+                  </p>
+                </div>
+
+                <Badge className="bg-white/20 text-white hover:bg-white/30 border-none text-xs font-semibold shrink-0">
+                  {selectedInvestment.roi >= 0 ? '+' : ''}
+                  {selectedInvestment.roi.toFixed(1)}% Est. ROI
+                </Badge>
+              </div>
+
+              {/* Scrollable Content */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
+                {/* Key Metric Tiles */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="p-4 rounded-2xl bg-white/60 border border-[#8d4624]/15">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                        Invested Amount
+                      </span>
+                      <BanknotesIcon className="w-4 h-4 text-[#8d4624]" />
+                    </div>
+                    <p className="text-xl font-black text-stone-900">
+                      ₹
+                      {selectedInvestment.investedAmount.toLocaleString(
+                        'en-IN'
+                      )}
+                    </p>
                   </div>
-                  <div className="w-full bg-gray-200 rounded-full h-3">
-                    <div 
-                      className="bg-linear-to-r from-pink-500 to-purple-500 h-3 rounded-full transition-all"
-                      style={{ width: `${Math.min(selectedInvestment.fundingProgress, 100)}%` }}
-                    />
+
+                  <div className="p-4 rounded-2xl bg-white/60 border border-[#8d4624]/15">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                        Estimated Value
+                      </span>
+                      <ArrowTrendingUpIcon className="w-4 h-4 text-emerald-600" />
+                    </div>
+                    <p className="text-xl font-black text-emerald-700">
+                      ₹
+                      {Math.round(
+                        selectedInvestment.currentValue
+                      ).toLocaleString('en-IN')}
+                    </p>
                   </div>
-                  <div className="flex items-center justify-between mt-1 text-xs text-gray-500">
-                    <span>₹{selectedInvestment.currentFunding?.toLocaleString() || 0}</span>
-                    <span>₹{selectedInvestment.fundingGoal?.toLocaleString() || 0}</span>
+
+                  <div className="p-4 rounded-2xl bg-white/60 border border-[#8d4624]/15">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                        Equity Owned
+                      </span>
+                      <ChartPieIcon className="w-4 h-4 text-[#8d4624]" />
+                    </div>
+                    <p className="text-xl font-black text-[#8d4624]">
+                      {(
+                        Number(selectedInvestment.equityPercentage) || 0
+                      ).toFixed(2)}
+                      %
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-white/60 border border-[#8d4624]/15">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                        Estimated Gain
+                      </span>
+                      <TrophyIcon className="w-4 h-4 text-[#8d4624]" />
+                    </div>
+                    <p
+                      className={`text-xl font-black ${
+                        selectedInvestment.estimatedReturn >= 0
+                          ? 'text-emerald-700'
+                          : 'text-red-700'
+                      }`}
+                    >
+                      {selectedInvestment.estimatedReturn >= 0 ? '+' : ''}₹
+                      {Math.round(
+                        selectedInvestment.estimatedReturn
+                      ).toLocaleString('en-IN')}
+                    </p>
                   </div>
                 </div>
 
-                {/* Returns Breakdown */}
-                <div className="bg-gray-50 rounded-xl p-4">
-                  <h4 className="font-semibold text-gray-900 mb-3">Returns Breakdown</h4>
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm text-gray-600">Estimated Return</span>
-                      <span className={`font-semibold ${selectedInvestment.estimatedReturn >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                        ₹{Math.round(selectedInvestment.estimatedReturn).toLocaleString()}
+                {/* Holding Metadata */}
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#8d4624] mb-2 flex items-center gap-1.5">
+                    <BuildingOfficeIcon className="w-4 h-4" /> Holding Details
+                  </h4>
+                  <div className="p-4 rounded-2xl bg-white/60 border border-[#8d4624]/15 grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                        Investment Date
+                      </span>
+                      <p className="font-semibold text-stone-900 mt-0.5">
+                        {new Date(
+                          selectedInvestment.investmentDate
+                        ).toLocaleDateString('en-IN', {
+                          day: 'numeric',
+                          month: 'long',
+                          year: 'numeric',
+                        })}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                        Status
+                      </span>
+                      <p className="font-semibold text-emerald-700 capitalize mt-0.5">
+                        {selectedInvestment.status}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                        Industry Sector
+                      </span>
+                      <p className="font-semibold text-stone-900 mt-0.5">
+                        {selectedInvestment.industry}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                        Venture Stage
+                      </span>
+                      <p className="font-semibold text-stone-900 mt-0.5">
+                        {selectedInvestment.stage}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Round Progress */}
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#8d4624] mb-2">
+                    Round Fundraising Progress
+                  </h4>
+                  <div className="p-4 rounded-2xl bg-white/60 border border-[#8d4624]/15 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-stone-600 font-medium">
+                        ₹
+                        {(
+                          selectedInvestment.currentFunding || 0
+                        ).toLocaleString('en-IN')}{' '}
+                        raised of ₹
+                        {(selectedInvestment.fundingGoal || 0).toLocaleString(
+                          'en-IN'
+                        )}
+                      </span>
+                      <span className="font-bold text-[#8d4624]">
+                        {Math.round(selectedInvestment.fundingProgress)}%
                       </span>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm text-gray-600">Total Investors</span>
-                      <span className="font-semibold text-gray-900">{selectedInvestment.totalInvestors}</span>
-                    </div>
+                    <Progress
+                      value={Math.min(
+                        selectedInvestment.fundingProgress,
+                        100
+                      )}
+                      className="h-2 bg-stone-200/70"
+                    />
+                    <p className="text-[11px] text-stone-500 pt-1">
+                      Total Co-Investors: {selectedInvestment.totalInvestors}
+                    </p>
                   </div>
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </DashboardLayout>
+
+              {/* Footer */}
+              <div className="p-4 bg-white/70 border-t border-[#8d4624]/15 shrink-0 flex justify-end">
+                <Button
+                  variant="outline"
+                  onClick={() => setSelectedInvestment(null)}
+                  className="rounded-xl border-[#8d4624]/30 text-[#8d4624] hover:bg-[#8d4624]/10 text-xs px-5"
+                >
+                  Close
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 };
 

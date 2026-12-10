@@ -20,8 +20,8 @@ const InvestorSidebar = () => {
     { icon: HomeIcon, activeIcon: HomeSolidIcon, label: 'Home', path: '/dashboard' },
     { icon: UserIcon, activeIcon: UserSolidIcon, label: 'Profile', path: '/profile' },
     { icon: MagnifyingGlassIcon, activeIcon: MagnifyingGlassSolidIcon, label: 'Browse Projects', path: '/browse-projects' },
-    { icon: BriefcaseIcon, activeIcon: BriefcaseSolidIcon, label: 'My Portfolio', path: '/portfolio' },
     { icon: BookmarkIcon, activeIcon: BookmarkSolidIcon, label: 'Saved Projects', path: '/saved' },
+    { icon: BriefcaseIcon, activeIcon: BriefcaseSolidIcon, label: 'My Portfolio', path: '/portfolio' },
     // { icon: Cog6ToothIcon, label: 'Settings', path: '/settings' },
   ]
 
