@@ -39,7 +39,7 @@ const EntrepreneurSidebar = () => {
       ]
     },
     { icon: CurrencyRupeeIcon, activeIcon: CurrencyRupeeSolidIcon, label: 'List for Investment', path: '/list-project' },
-    { icon: CurrencyRupeeIcon, activeIcon: CurrencyRupeeSolidIcon, label: 'Manage Products', path: '/enterprise/products' },
+    // { icon: CurrencyRupeeIcon, activeIcon: CurrencyRupeeSolidIcon, label: 'Manage Products', path: '/enterprise/products' },
     { 
       icon: AcademicCapIcon, 
       activeIcon: AcademicCapSolidIcon, 
